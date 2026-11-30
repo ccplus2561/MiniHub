@@ -2143,8 +2143,24 @@ body.m .hw-dl { flex: 1 1 100%; justify-content: center; height: 48px; font-size
 .dl-go { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: #fff; background: linear-gradient(180deg, #3aaeff, #1a74c8); box-shadow: 0 4px 14px rgba(26, 159, 255, .4); }
 .dl-card.is-off .dl-go { background: rgba(255, 255, 255, .12); box-shadow: none; }
 .dl-go svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.dl-tip { margin: 6px 2px 14px; font-size: 13px; line-height: 1.6; color: var(--muted); }
 .dl-more { text-decoration: none; }
 body.m .dl-copy b { font-size: 16px; }
+.dl-copy b, .dl-copy small { white-space: nowrap; }
+.dl-copy small[hidden] { display: none; }
+/* 手機版：下載視窗所有文字不換行（「適用於此裝置」標籤改排在名稱下方） */
+@media (max-width: 560px) {
+  #downloadModal .ann-top h3, #downloadModal .ann-top p { white-space: nowrap; }
+  #downloadModal .ann-top h3 { font-size: 20px; }
+  #downloadModal .ann-top p { font-size: 12.5px; }
+  #downloadModal .dl-card { gap: 12px; padding: 12px 14px; }
+  #downloadModal .dl-logo { width: 48px; height: 48px; }
+  #downloadModal .dl-copy b { display: flex; flex-direction: column; align-items: flex-start; font-size: 16px; }
+  #downloadModal .dl-card.is-rec .dl-copy b::after { margin: 4px 0 0; padding: 1px 8px; font-size: 11px; white-space: nowrap; vertical-align: baseline; }
+  #downloadModal .dl-copy small { font-size: 12px; }
+}
+body.m #downloadModal .ann-top h3, body.m #downloadModal .ann-top p { white-space: nowrap; }
+body.m #downloadModal .ann-top h3 { font-size: 20px; }
+body.m #downloadModal .dl-copy b { display: flex; flex-direction: column; align-items: flex-start; }
+body.m #downloadModal .dl-card.is-rec .dl-copy b::after { margin: 4px 0 0; padding: 1px 8px; font-size: 11px; white-space: nowrap; vertical-align: baseline; }
 body.m .dl-ver { display: none; }
 body.no-anim .hw-dl, body.no-anim .dl-card { transition: none; }
