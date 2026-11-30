@@ -124,9 +124,35 @@
   const SYNC = ["anim", "fsStart", "lang", "mute", "music", "sfx", "sfxVol", "musicVol", "kbd", "touch", "cardSizeD", "cardSizeM"];
   const AUDIO = ["mute", "music", "sfx", "sfxVol", "musicVol"];
   const LANGS = ["zh-Hant"];
-  let prefs = { ...DEFAULTS };
-  // 所有參數僅存在記憶體：不寫入 localStorage / cookie，重新開啟網頁即恢復預設
-  const save = () => {};
+  // 訪客設定：只有 Windows / Android App（MiniHubEnv.persist）才保存在本機；瀏覽器版僅存在記憶體，重新開啟網頁即恢復預設。
+  // 登入後的設定改同步到帳號，不寫入這份本機訪客設定。
+  const GUEST_KEY = "minihub.guestPrefs";
+  const GUEST_KEYS = [...SYNC, "display"];
+  const canPersist = () => !!(window.MiniHubEnv && window.MiniHubEnv.persist);
+  const loadGuest = () => {
+    const o = {};
+    if (!canPersist()) return o;
+    let d = null; try { d = JSON.parse(localStorage.getItem(GUEST_KEY)); } catch (e) {}
+    if (!d || typeof d !== "object") return o;
+    GUEST_KEYS.forEach(k => {
+      let v = d[k];
+      if (typeof v !== typeof DEFAULTS[k]) return;
+      if (/Vol$/.test(k)) v = Math.max(0, Math.min(100, Math.round(v)));
+      if (k === "lang" && !LANGS.includes(v)) return;
+      if (/^cardSize/.test(k) && !["s", "m", "l"].includes(v)) return;
+      if (k === "display" && !["auto", "mobile", "desktop"].includes(v)) return;
+      o[k] = v;
+    });
+    return o;
+  };
+  const saveGuest = () => {
+    if (!canPersist()) return;
+    const o = {}; GUEST_KEYS.forEach(k => o[k] = prefs[k]);
+    try { localStorage.setItem(GUEST_KEY, JSON.stringify(o)); } catch (e) {}
+  };
+  const guestSaved = loadGuest();
+  let prefs = { ...DEFAULTS, ...guestSaved };
+  const save = () => {};   // 實際保存由 queueSave 負責（訪客 → 本機 App 保存；登入 → 帳號）
   const SIZES = { s: "132px", m: "168px", l: "212px" };
   const SIZES_M = { s: "112px", m: "140px", l: "172px" };   // 手機版圖卡較小
   const SIZE_KEYS = ["s", "m", "l"];
@@ -228,6 +254,7 @@
   };
   window.MiniHubFlushPrefs = flush;
   const queueSave = k => {
+    if (!window.MiniHubAccount.uid) { saveGuest(); return; }   // 訪客：不連線；App 版存在本機，瀏覽器版不保存
     if (!SYNC.includes(k) || !window.MiniHubAccount.uid || !window.MiniHubAuth) return;   // 訪客：不連線、不保存
     dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 1000);
   };
@@ -251,7 +278,7 @@
 
   document.addEventListener("click", e => {
     const dm = e.target.closest('[data-group="display"]:not(:disabled)');
-    if (dm) { prefs.display = dm.dataset.value; paint(); }
+    if (dm) { prefs.display = dm.dataset.value; paint(); queueSave("display"); }
     const lg = e.target.closest('[data-group="lang"]:not(:disabled)');
     if (lg && LANGS.includes(lg.dataset.value)) { prefs.lang = lg.dataset.value; paint(); queueSave("lang"); }
     const sw = e.target.closest(".switch[data-set]");
@@ -276,7 +303,7 @@
     const newLogin = a.uid !== prefUid; prefUid = a.uid;   // 改名 / 簽到等帳號更新不可再用舊的伺服器資料蓋掉剛改的設定
     if (!a.uid) {   // 登出 / 訪客：回到預設，不留下上一位玩家的設定
       prefs.publicName = DEFAULTS.publicName; prefs.joinRank = DEFAULTS.joinRank;
-      SYNC.forEach(k => prefs[k] = DEFAULTS[k]);
+      SYNC.forEach(k => prefs[k] = k in guestSaved ? guestSaved[k] : DEFAULTS[k]);   // 回到訪客設定（App 版為本機保存的值）
       dirty = false; clearTimeout(saveT);
     }
     else if (newLogin) {

@@ -17,10 +17,7 @@
   let locks = [], sel = -1, lastIdx = -1, lpFired = false;
   let startAt = 0, timer = null, elapsed = 0, paused = false, starting = false;
 
-  const store = {
-    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
-  };
+  const store = MiniHub.local;   // 只有 App 才會保存在本機；瀏覽器版只在記憶體
 
   // 以瀏覽器密碼學亂數產生（無偏差取樣），不使用 Math.random
   function rnd(n) {

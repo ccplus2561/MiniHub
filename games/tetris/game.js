@@ -149,7 +149,7 @@
   let lines = 0;
   let level = 1;
   let elapsedSeconds = 0;
-  let best = 0;              // 本次開啟頁面期間的最高分（只在記憶體）
+  let best = MiniHub.guestBest.get("tetris");   // 訪客最高分：App 才保存在本機，瀏覽器版只在記憶體
   let status = STATUS.READY;
   let dropTimer = null;
   let clockTimer = null;
@@ -196,6 +196,7 @@
 
   function leaveRound() {
     if (peak > best) best = peak;
+    MiniHub.guestBest.submit("tetris", peak);
     submitScore();
   }
 

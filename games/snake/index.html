@@ -109,7 +109,7 @@
   }
   addEventListener("resize", fit); fit();
   try { new ResizeObserver(fit).observe(under); } catch (e) {}
-  let snake, dir, next, food, score, best = 0, alive, started, timer, paused = false;
+  let snake, dir, next, food, score, best = MiniHub.guestBest.get("snake"), alive, started, timer, paused = false;
   // M 點復活：遊戲結束後花 REVIVE_COST 個 M 點，從撞牆 / 撞到自己之前的位置繼續（分數、蛇身都保留）
   const REVIVE_COST = 0.5;
   let reviving = false, waitDir = false, note = "", noteT = 0;   // waitDir：剛復活，等玩家按下安全的方向才繼續
@@ -258,7 +258,7 @@
       alive = false; clearInterval(timer); snd.stop(); snd.over(); draw(); updateBtns(); board.submit(score); updateHud(); revealRankOnGameOver(); return;
     }
     snake.unshift(h);
-    if (h.x === food.x && h.y === food.y) { score++; best = Math.max(best, score); place(); updateHud(); snd.eat(); }
+    if (h.x === food.x && h.y === food.y) { score++; best = Math.max(best, score); MiniHub.guestBest.submit("snake", best); place(); updateHud(); snd.eat(); }
     else snake.pop();
     draw();
   }

@@ -18,6 +18,11 @@
  *   MiniHub.requestNext()       開始下一局前呼叫；未登入時大廳會詢問同意條款。回傳 Promise<boolean>
  *   MiniHub.mPoints.balance()   目前 M 點餘額（未登入 = 0）
  *   MiniHub.mPoints.spend(n)    花費 n M 點（例如復活）。回傳 Promise<{ ok, mPoints, code }>；code：not-signed-in / not-enough-m / permission-denied …
+ * ── 本機保存（只有 Windows / Android App 才會真的寫入；瀏覽器版一律不保存）──────
+ *   MiniHub.local.get(key) / set(key, value) / del(key)   字串讀寫（key 會自動加上 minihub. 前綴）
+ *   MiniHub.local.persist       是否真的保存在本機（= MiniHub.env.persist）
+ *   MiniHub.guestBest.get(game, { order, mode })           訪客的本機最高成績（已登入 / 瀏覽器版回傳 0）
+ *   MiniHub.guestBest.submit(game, score, { order, mode }) 訪客更好才寫入（已登入 / 瀏覽器版不寫入）；回傳是否刷新紀錄
  * ── 玩家 / 排行榜 ─────────────────────────────────────
  *   MiniHub.player()            { loggedIn, uid, name, canRank, displayName, maskName(name) }
  *   MiniHub.board(gameId, { top: 3, mode, onUpdate(state) })
@@ -251,11 +256,51 @@
     return g;
   }
 
+  /* ---------- 本機保存：只有 App（env.persist）才寫入 localStorage；瀏覽器版只放記憶體（重新開啟即消失） ---------- */
+  var ENV = (function () { var e = null; try { e = (P && P.MiniHubEnv) || window.MiniHubEnv; } catch (x) {} return e || { platform: "web", isApp: false, isWeb: true, persist: false, version: "" }; })();
+  var MEM = {};
+  var local = {
+    persist: !!ENV.persist,
+    get: function (k) {
+      k = "minihub." + k;
+      if (!ENV.persist) return Object.prototype.hasOwnProperty.call(MEM, k) ? MEM[k] : null;
+      try { return localStorage.getItem(k); } catch (e) { return null; }
+    },
+    set: function (k, v) {
+      k = "minihub." + k; v = String(v);
+      if (!ENV.persist) { MEM[k] = v; return; }
+      try { localStorage.setItem(k, v); } catch (e) {}
+    },
+    del: function (k) {
+      k = "minihub." + k;
+      if (!ENV.persist) { delete MEM[k]; return; }
+      try { localStorage.removeItem(k); } catch (e) {}
+    }
+  };
+  /* 訪客成績：登入後的成績走雲端排行榜，不混進本機訪客紀錄 */
+  function gbKey(game, o) { return "best." + game + (o && o.mode ? "." + o.mode : ""); }
+  var guestBest = {
+    get: function (game, o) {
+      if (!ENV.persist || player().loggedIn) return 0;
+      var n = Number(local.get(gbKey(game, o)));
+      return isFinite(n) && n > 0 ? n : 0;
+    },
+    submit: function (game, score, o) {
+      score = Number(score);
+      if (!ENV.persist || player().loggedIn || !isFinite(score) || score <= 0) return false;
+      var prev = guestBest.get(game, o), asc = o && o.order === "asc";
+      if (prev > 0 && (asc ? score >= prev : score <= prev)) return false;
+      local.set(gbKey(game, o), score);
+      return true;
+    }
+  };
+
   window.MiniHub = {
+    local: local, guestBest: guestBest,
     volume: volume, volGain: volGain,
     embedded: !!P, prefs: prefs, theme: theme,
     // 執行環境：{ platform: "web"|"windows"|"android", isApp, persist }；persist 為 true（僅 Windows / Android App）才可把資料存在本機
-    env: (function () { var e = null; try { e = (P && P.MiniHubEnv) || window.MiniHubEnv; } catch (x) {} return e || { platform: "web", isApp: false, isWeb: true, persist: false, version: "" }; })(),
+    env: ENV,
     sfxOn: function () { var p = prefs(); return !p.mute && p.sfx !== false; },
     musicOn: function () { var p = prefs(); return !p.mute && p.music !== false; },
     kbdOn: function () { return prefs().kbd !== false; },

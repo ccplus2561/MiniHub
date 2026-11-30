@@ -67,9 +67,9 @@
   let payMode = "score";     // 道具付費方式："score" 扣分數 | "m" 扣 M 點（只存在記憶體）
   let busy = false;          // 正在等 M 點扣款結果
 
-  // 本機最高分只存在記憶體（不寫入 localStorage）；登入後的最高分由大廳 SDK 同步
-  function readBest() { return 0; }
-  function saveBest() {}
+  // 本機最高分：只有 App 才保存在本機（MiniHub.guestBest）；瀏覽器版只在記憶體；登入後的最高分由大廳 SDK 同步
+  function readBest() { try { return window.MiniHub ? MiniHub.guestBest.get("puzzle") : 0; } catch (_) { return 0; } }
+  function saveBest() { try { if (window.MiniHub) MiniHub.guestBest.submit("puzzle", best); } catch (_) {} }
 
   /* ---------- 里程碑特效（粒子 / 光環 / 閃光） ---------- */
   const boardWrap = document.querySelector(".board-wrap");

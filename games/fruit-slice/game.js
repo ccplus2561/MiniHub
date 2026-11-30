@@ -37,7 +37,7 @@
   let running = false, paused = false;
   let lastTime = 0, spawnClock = 0, raf = 0, timer = 0;
   let pointerDown = false, lastPoint = null;
-  let best = 0, serverBest = 0, logged = false, rankOn = false, myName = "", top = [], asking = false;
+  let best = MiniHub.guestBest.get("fruit-slice"), serverBest = 0, logged = false, rankOn = false, myName = "", top = [], asking = false;
   const splats = [], motes = [], fruits = [], halves = [], particles = [], trail = [];
 
   const mode = () => MODE;
@@ -106,7 +106,7 @@
 
   function addScore(n) {
     score += n;
-    if (score > best) { best = score; refreshBest(); }
+    if (score > best) { best = score; MiniHub.guestBest.submit("fruit-slice", best); refreshBest(); }
     updateHud();
   }
   function resizeCanvas() {
