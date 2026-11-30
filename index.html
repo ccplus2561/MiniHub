@@ -81,9 +81,9 @@
     }
     if (store) store.removeItem(KEY);
 
-    var VER = "20261130b";   // ← 每次更新網站時修改（日期 + 當天流水字母）
+    var VER = "20261130c";   // ← 每次更新網站時修改（日期 + 當天流水字母）
     var CSS = "css/style.css";
-    var JS = ["js/protect.js", "js/guard.js", "js/games.js", "js/sfx.js", "js/notice.js", "js/app.js", "js/settings.js", "js/idle-pause.js", "js/remote.js", "js/checkin.js"];
+    var JS = ["js/env.js", "js/protect.js", "js/guard.js", "js/games.js", "js/sfx.js", "js/notice.js", "js/app.js", "js/settings.js", "js/idle-pause.js", "js/remote.js", "js/checkin.js"];
     var WARM_ONLY = "js/minihub-sdk.js";   // 遊戲頁會載入的共用檔：背景更新快取（不等待、不阻擋載入）
     var MOD = "js/firebase.js";
     var v = function (u) { return u + "?v=" + VER; };
@@ -555,7 +555,7 @@
           <h4>5. 偏好設定與瀏覽器儲存</h4>
           <p>登入後，各項偏好設定會同步到你的帳號，下次登入自動套用；「顯示模式」不會保存。訪客的設定只存在於目前網頁的記憶體，不會寫入瀏覽器或伺服器。登入狀態僅保留到分頁關閉為止。</p>
           <p>為加快開啟速度，本站會把公開的公告與遊戲清單暫存在你的瀏覽器（不含帳號資料），清除瀏覽器資料即可移除。本站不使用廣告或追蹤用 Cookies。</p>
-          <p>離開網站、關閉分頁或切到背景時，本站會清除瀏覽器中的 localStorage、Cookies、快取與 IndexedDB。Firebase 可能在瀏覽器產生登入與安裝識別資料，Google、GitHub 的登入視窗亦會使用其自身的 Cookies，適用各自的隱私權政策。</p>
+          <p>網頁版：離開網站、關閉分頁或切到背景時，本站會清除瀏覽器中的 localStorage、Cookies、快取與 IndexedDB。Windows / Android App 版：資料（含訪客成績）會保存在該 App 內，不會自動清除。Firebase 可能在瀏覽器產生登入與安裝識別資料，Google、GitHub 的登入視窗亦會使用其自身的 Cookies，適用各自的隱私權政策。</p>
           <h4>6. 公開範圍</h4>
           <p>你的電子郵件不會公開。首次登入時會詢問是否允許加入排行榜與公開使用者名稱（預設開啟）。只有允許加入排行榜時你才可能出現在排行榜，公開內容包含顯示名稱、分數與名次（M 點餘額不會公開，也不會顯示在排行榜）；允許公開使用者名稱時顯示完整名稱，否則只顯示部分字元（其餘以 * 取代）。關閉後最高分仍會保存但不公開。帳號被停用期間不會出現在排行榜，成績仍會保存，解除停用後恢復顯示。你可隨時在「設定 &gt; 隱私」變更。</p>
           <h4>7. 你的權利與資料刪除</h4>

@@ -799,7 +799,7 @@
   async function wipeSiteData() {
     const wait = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
     try { sessionStorage.clear(); } catch (e) {}
-    try { localStorage.clear(); } catch (e) {}
+    if (!(window.MiniHubEnv && MiniHubEnv.persist)) { try { localStorage.clear(); } catch (e) {} }   // App 版：登出只清登入資料，保留本機成績
     try {   // Cookie：各種路徑 / 網域組合都清
       const paths = ["/"]; let acc = "";
       location.pathname.split("/").filter(Boolean).forEach(x => { acc += "/" + x; paths.push(acc); });
@@ -852,7 +852,7 @@
     if (!btn || !modal) return;
     const ua = navigator.userAgent || "";
     // 已在 App 內（Android WebView / Electron / 已安裝的 PWA）就不用再顯示下載入口
-    const inApp = /; wv\)|Electron\/|MiniHubApp/i.test(ua) || !!window.MiniHubApp ||
+    const inApp = (window.MiniHubEnv && MiniHubEnv.isApp) || /; wv\)|Electron\//i.test(ua) || !!window.MiniHubApp ||
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
     if (inApp) { btn.hidden = true; return; }
     const SRC = "https://ccplus2561.github.io/updates/minihub/";

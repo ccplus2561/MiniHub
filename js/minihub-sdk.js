@@ -254,6 +254,8 @@
   window.MiniHub = {
     volume: volume, volGain: volGain,
     embedded: !!P, prefs: prefs, theme: theme,
+    // 執行環境：{ platform: "web"|"windows"|"android", isApp, persist }；persist 為 true（僅 Windows / Android App）才可把資料存在本機
+    env: (function () { var e = null; try { e = (P && P.MiniHubEnv) || window.MiniHubEnv; } catch (x) {} return e || { platform: "web", isApp: false, isWeb: true, persist: false, version: "" }; })(),
     sfxOn: function () { var p = prefs(); return !p.mute && p.sfx !== false; },
     musicOn: function () { var p = prefs(); return !p.mute && p.music !== false; },
     kbdOn: function () { return prefs().kbd !== false; },

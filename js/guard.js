@@ -3,9 +3,11 @@
   "use strict";
   var IDB = ["firebaseLocalStorageDb", "firebase-heartbeat-database", "firebase-installations-database"];
   var TAB = "mh_tab";
+  var KEEP = !!(window.MiniHubEnv && window.MiniHubEnv.persist);   // Windows / Android App：保存資料，不清除（瀏覽器版才清除）
 
   /* ---------- 清除 ---------- */
   function wipeLight() {   // 同步、可隨時執行：localStorage / Cookie / CacheStorage / Service Worker
+    if (KEEP) return;
     try { localStorage.clear(); } catch (e) {}
     try {
       var paths = ["/"], acc = "";
@@ -21,6 +23,7 @@
     try { if (navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }); } catch (e) {}
   }
   function wipeIDB() {     // IndexedDB（Firebase 登入 / 安裝資料）；網頁開著時不要刪，避免卡住 Firebase
+    if (KEEP) return;
     try {
       IDB.forEach(function (n) { indexedDB.deleteDatabase(n); });
       if (indexedDB.databases) indexedDB.databases().then(function (ds) { ds.forEach(function (d) { if (d && d.name) indexedDB.deleteDatabase(d.name); }); }).catch(function () {});
