@@ -865,14 +865,14 @@
         const k = a.dataset.dl, d = info[k];
         const sub = $("[data-dl-sub]", a), ver = $("[data-dl-ver]", a);
         a.classList.toggle("is-rec", k === mine);
-        if (d === undefined) { a.removeAttribute("href"); sub.textContent = "正在取得最新版本…"; ver.hidden = true; a.classList.add("is-off"); return; }
+        if (d === undefined) { a.removeAttribute("href"); sub.hidden = false; sub.textContent = "正在取得最新版本…"; ver.hidden = true; a.classList.add("is-off"); return; }
         if (d && d.latest_ver && safe(d.download_url)) {
           a.href = d.download_url; a.classList.remove("is-off");
-          sub.textContent = "最新版本 " + d.latest_ver + (k === "android" ? "・需 Android 10 以上" : "");
+          sub.textContent = ""; sub.hidden = true;
           ver.textContent = d.latest_ver; ver.hidden = false;
         } else {
           a.removeAttribute("href"); a.classList.add("is-off"); ver.hidden = true;
-          sub.textContent = "暫時無法取得下載連結，請稍後再試";
+          sub.hidden = false; sub.textContent = "暫時無法取得下載連結，請稍後再試";
         }
       });
     }
