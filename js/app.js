@@ -522,7 +522,7 @@
   function midItems() {
     const v = document.body.dataset.view, P = ".pane.active ";
     let list = [];
-    if (v === "home") list = $$("#homeGo, #perkOpen");
+    if (v === "home") list = $$("#homeGo, #perkOpen, #dlOpen");
     else if (v === "library") list = $$("#chips .chip, #libraryRow .card, #playBtn");
     else if (v === "about") list = $$("#view-about .legal-tab");
     else if (v === "settings") list = $$(".set-item, " + P + ".switch, " + P + ".range, " + P + ".seg button, " + P + ".radio-card, " + P + ".row-btn, " + P + ".btn-primary");
@@ -623,6 +623,7 @@
     if (!$("#noticeModal").hidden) { if (e.key === "Escape" || e.key === "Enter") { closeModal("noticeModal"); e.preventDefault(); } return; }
     if (!$("#helpModal").hidden) { if (e.key === "Escape") closeModal("helpModal"); return; }
     if (!$("#perkModal").hidden) { if (e.key === "Escape") closeModal("perkModal"); return; }
+    if (!$("#downloadModal").hidden) { if (e.key === "Escape") closeModal("downloadModal"); return; }
     if (!$("#checkinModal").hidden) {
       if (e.key === "Escape") closeModal("checkinModal");
       else if (e.key === "Enter" && !(document.activeElement && document.activeElement.closest("button"))) {   // 沒有按鈕取得焦點時，Enter = 簽到 / 登入簽到
@@ -844,6 +845,57 @@
   });
   const PNAME = { google: "Google", github: "GitHub" };
   $("#perkOpen").addEventListener("click", () => { sfx("confirm"); openModal("perkModal"); });
+
+  /* ---------- 下載 App（Windows / Android）：版本與連結讀主網站 /updates/minihub/{platform}.json ---------- */
+  (function () {
+    const btn = $("#dlOpen"), modal = $("#downloadModal");
+    if (!btn || !modal) return;
+    const ua = navigator.userAgent || "";
+    // 已在 App 內（Android WebView / Electron / 已安裝的 PWA）就不用再顯示下載入口
+    const inApp = /; wv\)|Electron\/|MiniHubApp/i.test(ua) || !!window.MiniHubApp ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    if (inApp) { btn.hidden = true; return; }
+    const SRC = "https://ccplus2561.github.io/updates/minihub/";
+    const PLAT = { windows: "Windows", android: "Android" };
+    const mine = /Android/i.test(ua) ? "android" : (/Windows/i.test(ua) ? "windows" : "");
+    const info = {}; let loading = null;
+    const safe = u => typeof u === "string" && /^https:\/\//i.test(u);
+    function paint() {
+      $$("[data-dl]", modal).forEach(a => {
+        const k = a.dataset.dl, d = info[k];
+        const sub = $("[data-dl-sub]", a), ver = $("[data-dl-ver]", a);
+        a.classList.toggle("is-rec", k === mine);
+        if (d === undefined) { a.removeAttribute("href"); sub.textContent = "正在取得最新版本…"; ver.hidden = true; a.classList.add("is-off"); return; }
+        if (d && d.latest_ver && safe(d.download_url)) {
+          a.href = d.download_url; a.classList.remove("is-off");
+          sub.textContent = "最新版本 " + d.latest_ver + (k === "android" ? "・需 Android 10 以上" : "");
+          ver.textContent = d.latest_ver; ver.hidden = false;
+        } else {
+          a.removeAttribute("href"); a.classList.add("is-off"); ver.hidden = true;
+          sub.textContent = "暫時無法取得下載連結，請稍後再試";
+        }
+      });
+    }
+    function load() {
+      if (loading) return loading;
+      loading = Promise.all(Object.keys(PLAT).map(k =>
+        fetch(SRC + k + ".json", { cache: "no-cache" })
+          .then(r => { if (!r.ok) throw 0; return r.json(); })
+          .then(j => { info[k] = j && j.latest_ver ? j : null; })
+          .catch(() => { info[k] = null; })
+      )).then(paint);
+      return loading;
+    }
+    btn.addEventListener("click", () => {
+      sfx("confirm"); paint(); openModal("downloadModal");
+      if (Object.keys(info).length < 2) { loading = null; load(); }
+      const first = $(".dl-card:not(.is-off)", modal) || $(".dl-card", modal);
+      if (first) setTimeout(() => first.focus(), 60);
+    });
+    // 手機版預設把「適用於此裝置」排在最前面
+    if (mine === "android") { const l = $("#dlList"), a = $('[data-dl="android"]', l); if (a) l.prepend(a); }
+    paint();
+  })();
   $("#perkLogin").addEventListener("click", () => { sfx("confirm"); closeModal("perkModal"); $("#loginBtn").click(); });   // 福利視窗內直接前往登入
   /* 長按登入方式（或按 H）→ 只顯示該方式的說明 */
   const HELP_TITLE = { acct: "帳號密碼登入說明", google: "Google 登入說明", github: "GitHub 登入說明" };

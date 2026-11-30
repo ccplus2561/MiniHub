@@ -81,7 +81,7 @@
     }
     if (store) store.removeItem(KEY);
 
-    var VER = "20261127d";   // ← 每次更新網站時修改（日期 + 當天流水字母）
+    var VER = "20261130a";   // ← 每次更新網站時修改（日期 + 當天流水字母）
     var CSS = "css/style.css";
     var JS = ["js/protect.js", "js/guard.js", "js/games.js", "js/sfx.js", "js/notice.js", "js/app.js", "js/settings.js", "js/idle-pause.js", "js/remote.js", "js/checkin.js"];
     var WARM_ONLY = "js/minihub-sdk.js";   // 遊戲頁會載入的共用檔：背景更新快取（不等待、不阻擋載入）
@@ -184,6 +184,10 @@
             <span class="hw-perk-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13"/><path d="M12 7c-1-3-5-4-5-1.5C7 7 9 7 12 7zM12 7c1-3 5-4 5-1.5C17 7 15 7 12 7z"/></svg></span>
             <span class="hw-perk-t">登入福利</span>
             <i class="hw-perk-sp s1"></i><i class="hw-perk-sp s2"></i><i class="hw-perk-sp s3"></i>
+          </button>
+          <button class="hw-dl" id="dlOpen" type="button" aria-haspopup="dialog">
+            <span class="hw-dl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
+            <span class="hw-dl-t">下載 App</span>
           </button>
           </div>
         </div>
@@ -947,6 +951,38 @@
       <footer class="fx-foot">
         <span class="ann-hint"><kbd>Esc</kbd> 關閉</span>
         <button class="btn-primary sm" id="perkLogin" data-autofocus><span>立即登入</span></button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 下載 App（Windows / Android）：版本與下載連結讀取主網站 /updates/minihub/*.json -->
+  <div class="modal" id="downloadModal" hidden>
+    <div class="modal-box ann-box fx-box dl-box" role="dialog" aria-modal="true" aria-labelledby="dlTitle">
+      <button class="modal-x" data-close aria-label="關閉"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <header class="ann-top">
+        <div class="ann-ico fx-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
+        <div class="ann-top-text"><h3 id="dlTitle">下載 MiniHub App</h3><p>安裝到電腦或手機，隨時開玩</p></div>
+      </header>
+      <div class="fx-body">
+        <div class="dl-list" id="dlList">
+          <a class="dl-card" data-dl="windows" target="_blank" rel="noopener noreferrer">
+            <img class="dl-logo" src="icons/windows_logo.png" alt="" width="56" height="56">
+            <span class="dl-copy"><b>Windows 版本</b><small data-dl-sub>正在取得最新版本…</small></span>
+            <span class="dl-ver" data-dl-ver hidden></span>
+            <span class="dl-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
+          </a>
+          <a class="dl-card" data-dl="android" target="_blank" rel="noopener noreferrer">
+            <img class="dl-logo" src="icons/android_logo.png" alt="" width="56" height="56">
+            <span class="dl-copy"><b>Android 版本</b><small data-dl-sub>正在取得最新版本…</small></span>
+            <span class="dl-ver" data-dl-ver hidden></span>
+            <span class="dl-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
+          </a>
+        </div>
+        <p class="dl-tip">點選後會開啟下載頁面，依頁面指示下載即可。Android 需 Android 10 以上；安裝時若出現安全提示，請依提示允許安裝。</p>
+      </div>
+      <footer class="fx-foot">
+        <span class="ann-hint"><kbd>Esc</kbd> 關閉</span>
+        <a class="btn-ghost sm dl-more" href="https://ccplus2561.github.io/projects/" target="_blank" rel="noopener noreferrer"><span>安裝教學與更新日誌</span></a>
       </footer>
     </div>
   </div>
