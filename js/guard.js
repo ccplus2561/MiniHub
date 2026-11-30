@@ -68,6 +68,8 @@
     var now = Date.now();
     if (now - lastBack < 2500) {                        // 2.5 秒內再按一次 = 確定要離開
       leaving = true; lastBack = 0;
+      // Android App：WebView 沒有上一個網站可退（history.go(-2) 無效），改請 App 結束
+      try { if (window.MiniHubEnv && MiniHubEnv.platform === "android" && window.AndroidBridge && AndroidBridge.exitApp) { AndroidBridge.exitApp(); return; } } catch (x) {}
       try { history.go(-2); } catch (x) {}
       return;
     }

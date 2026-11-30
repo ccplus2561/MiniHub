@@ -14,7 +14,8 @@
   var plat = "web", ver = "";
   if (m) {
     uaPlat = m[1].toLowerCase();
-    var osOk = uaPlat === "windows" ? /Windows NT/i.test(ua) : /Android/i.test(ua);
+    var uaOs = ua.replace(m[0], " ");   // 先拿掉識別字本身，否則 "MiniHubApp/Android" 會讓 /Android/ 永遠成立
+    var osOk = uaPlat === "windows" ? /Windows NT/i.test(uaOs) : /Android/i.test(uaOs);
     var bridge = "";
     try { bridge = String((window.MiniHubApp && window.MiniHubApp.platform) || "").toLowerCase(); } catch (e) {}
     if (osOk && (!bridge || bridge === uaPlat)) { plat = uaPlat; ver = m[2] || ""; }
