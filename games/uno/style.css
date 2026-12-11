@@ -346,6 +346,7 @@ body.is-room-browser .page-footer { display: flex; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .field-group { min-width: 0; }
 .modal-submit, .join-submit { width: 100%; margin-top: 2px; }
+.modal-submit:disabled { opacity: .6; cursor: progress; }
 .modal-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 15px; color: #7f879f; font-size: 13px; }
 .modal-note span { color: var(--yellow); }
 #create-modal h2 { margin-top: 0; padding-right: 40px; }

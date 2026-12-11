@@ -104,7 +104,8 @@
     pass: "密碼錯誤，請再試一次。",
     full: "這個房間已滿，試試其他房間吧。",
     started: "這個房間已經開始遊戲了，等下一局再加入吧。",
-    exists: "房間代碼重複，請再試一次。"
+    exists: "房間代碼重複，請再試一次。",
+    badpass: "房間密碼必須是 6 位數字。"
   };
   const netError = result => NET_ERRORS[result && result.error] || "操作失敗，請稍後再試。";
   const PHASE_LABELS = { waiting: "等待中", playing: "對局中", roundEnd: "回合結算", gameEnd: "遊戲結算" };
@@ -349,7 +350,13 @@
   }
 
   function getRoomTheme(room) {
-    return room.theme || ROOM_THEMES[room.themeIndex % ROOM_THEMES.length];
+    if (room && room.theme && room.theme.art) {
+      return room.theme;
+    }
+
+    // 舊房間可能沒有卡片資料：用房號挑一個固定的主題，避免整個大廳報錯
+    const seed = Number(room && room.code) || 0;
+    return ROOM_THEMES[Math.abs(seed) % ROOM_THEMES.length];
   }
 
   function isCardUsed(card) {
@@ -365,6 +372,18 @@
   function renderCreateCardPreview(card) {
     dom.createCardPreview.className = `head-card ${card.name}`;
     dom.createCardPreviewImage.src = card.art;
+  }
+
+  const ROOM_PASSWORD_PATTERN = /^\d{6}$/;
+  const keepDigits = value => String(value || "").replace(/\D/g, "").slice(0, 6);
+
+  function setCreateBusy(on) {
+    const button = dom.createRoomForm.querySelector(".modal-submit");
+
+    if (button) {
+      button.disabled = on;
+      button.classList.toggle("is-busy", on);
+    }
   }
 
   async function createRoom(form) {
@@ -383,6 +402,13 @@
       return;
     }
 
+    if (password && !ROOM_PASSWORD_PATTERN.test(password)) {
+      showToast("房間密碼必須是 6 位數字（不設密碼請留空）。", "error");
+      sound.error();
+      dom.createRoomPassword.focus();
+      return;
+    }
+
     if (!NET || !NET.available()) {
       showToast("多人UNO需要從 MiniHub 首頁登入後進入才能連線。", "error");
       sound.error();
@@ -390,6 +416,7 @@
     }
 
     state.busy = true;
+    setCreateBusy(true);
 
     try {
       // 還在其他房間裡：先回去或離開，避免同時待在兩個房間
@@ -430,8 +457,13 @@
       dom.createRoomForm.reset();
       sound.success();
       await enterRoom(result.room, `${password ? "私人" : "公開"}房間已建立！房間ID：${result.room.code}。`);
+    } catch (error) {
+      try { console.error("[UNO create]", error); } catch (ignore) { /* 忽略 */ }
+      showToast("建立房間失敗，請稍後再試。", "error");
+      sound.error();
     } finally {
       state.busy = false;
+      setCreateBusy(false);
     }
   }
 
@@ -885,6 +917,8 @@
     dom.quickJoinForm.addEventListener("submit", handleQuickJoinSubmit);
     dom.roomSearch.addEventListener("input", handleRoomSearchInput);
     dom.joinRoomCode.addEventListener("input", normalizeRoomCodeInput);
+    dom.createRoomPassword.addEventListener("input", () => { dom.createRoomPassword.value = keepDigits(dom.createRoomPassword.value); });
+    dom.passwordInput.addEventListener("input", () => { dom.passwordInput.value = keepDigits(dom.passwordInput.value); });
     dom.quickRoomCode.addEventListener("input", normalizeRoomCodeInput);
     window.addEventListener("pagehide", savePreferences);
 

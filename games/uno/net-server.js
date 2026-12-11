@@ -553,6 +553,7 @@
   async function createRoom({ name, code, password, theme, maxPlayers }) {
     const m = me();
     if (!m.uid) return { ok: false, error: "login" };
+    if (password && !/^\d{6}$/.test(String(password))) return { ok: false, error: "badpass" };
     const salt = password ? randomSalt() : "";
     const room = {
       code, name, visibility: password ? "private" : "public", passSalt: salt, passHash: password ? await hashPass(password, salt) : "",
