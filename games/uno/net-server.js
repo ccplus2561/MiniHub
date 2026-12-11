@@ -36,16 +36,16 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const clone = o => JSON.parse(JSON.stringify(o));
 
-  async function ready() {
+  async function ready(waitMs = WAIT_MS) {
     const t = Date.now();
     let c = cloud();
-    while (!c && Date.now() - t < WAIT_MS) { await sleep(200); c = cloud(); }
+    while (!c && Date.now() - t < waitMs) { await sleep(200); c = cloud(); }
     return c;
   }
-  async function run(fn) {
-    const c = await ready();
-    if (!c) throw new Error("offline");
-    return Promise.race([fn(c), sleep(OP_MS).then(() => { throw new Error("timeout"); })]);
+  async function run(fn, opMs = OP_MS, waitMs = WAIT_MS) {
+    const c = await ready(waitMs);
+    if (!c) { const e = new Error("offline"); e.code = "offline"; throw e; }
+    return Promise.race([fn(c), sleep(opMs).then(() => { const e = new Error("timeout"); e.code = "timeout"; throw e; })]);
   }
   // 即時監聽：尚未登入 / SDK 未載入時等待；連線中斷或權限錯誤時自動重試
   function watch(start) {
@@ -70,7 +70,7 @@
   const safe = fn => async (...a) => {
     try { return await fn(...a); } catch (e) {
       try { console.error("[UNO online]", e && e.code, e && e.message); } catch (x) { /* 忽略 */ }
-      return { ok: false, error: errCode(e) };
+      return { ok: false, error: errCode(e), code: String((e && (e.code || e.message)) || "") };
     }
   };
 
@@ -598,7 +598,7 @@
     mine: safe(async () => {
       const uid = me().uid;
       if (!uid) return { ok: true, rooms: [] };
-      const rows = await run(c => c.mine(uid));
+      const rows = await run(c => c.mine(uid), 5000, 3000);   // 只是檢查有沒有舊房間，不要讓它卡住建立流程
       return { ok: true, rooms: rows.filter(alive).sort((a, b) => b.at - a.at).map(toLobby) };
     }),
     createRoom: safe(createRoom),

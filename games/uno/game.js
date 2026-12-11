@@ -107,7 +107,11 @@
     exists: "房間代碼重複，請再試一次。",
     badpass: "房間密碼必須是 6 位數字。"
   };
-  const netError = result => NET_ERRORS[result && result.error] || "操作失敗，請稍後再試。";
+  const netError = result => {
+    const base = NET_ERRORS[result && result.error] || "操作失敗，請稍後再試。";
+    const code = result && result.code && (result.error === "network" || result.error === "perm" || !NET_ERRORS[result.error]) ? `（${result.code}）` : "";
+    return base + code;
+  };
   const PHASE_LABELS = { waiting: "等待中", playing: "對局中", roundEnd: "回合結算", gameEnd: "遊戲結算" };
   const net = { stopRooms: null, checkedUid: "", resume: null };
 
@@ -417,6 +421,7 @@
 
     state.busy = true;
     setCreateBusy(true);
+    showToast("建立房間中…");
 
     try {
       // 還在其他房間裡：先回去或離開，避免同時待在兩個房間
@@ -459,7 +464,7 @@
       await enterRoom(result.room, `${password ? "私人" : "公開"}房間已建立！房間ID：${result.room.code}。`);
     } catch (error) {
       try { console.error("[UNO create]", error); } catch (ignore) { /* 忽略 */ }
-      showToast("建立房間失敗，請稍後再試。", "error");
+      showToast(`建立房間失敗：${(error && (error.code || error.message)) || "未知錯誤"}`, "error");
       sound.error();
     } finally {
       state.busy = false;
@@ -503,7 +508,7 @@
 
       return true;
     } catch (error) {
-      showToast(error && error.message === "gone" ? NET_ERRORS.gone : NET_ERRORS.network, "error");
+      showToast(error && error.message === "gone" ? NET_ERRORS.gone : `${NET_ERRORS.network}（進入房間：${(error && (error.code || error.message)) || "未知"}）`, "error");
       sound.error();
       return false;
     } finally {
