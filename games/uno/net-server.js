@@ -1,0 +1,609 @@
+(() => {
+  "use strict";
+
+  /*
+   * 多人UNO 真伺服器連線（取代原本的 mock-server.js）
+   * ------------------------------------------------------------
+   * 後端：Firestore（透過大廳 parent 的 MiniHubAuth.uno，見 js/firebase.js）
+   *   games/uno/rooms/{房號}            公開牌桌
+   *   games/uno/rooms/{房號}/priv/{uid}  自己的手牌 / 道具
+   *   games/uno/rooms/{房號}/priv/_deck  牌堆
+   * 每個操作 = 一次交易：讀房間 →（依需要）讀手牌與牌堆 → 套用規則 → 寫回。
+   * 所有玩家即時監聽同一份文件，所以畫面一定一致。
+   *
+   * transport 介面與舊的假伺服器相同：getState() / send(action) / subscribe(fn) / close()
+   */
+
+  const P = window.UnoProtocol;
+  const { ACTIONS: A, EVENTS: E } = P;
+
+  const TURN_SECONDS = 15;
+  const MIN_PLAYERS = 2;
+  const WIN_SCORE = 500;
+  const HB_MS = 25000;        // 心跳間隔
+  const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
+  const GRACE_MS = 6000;      // 輪到別人且超時後，多等幾秒才代為出牌
+  const ALIVE_MS = 5 * 60000; // 房間超過這麼久沒有任何寫入 = 不在列表顯示
+  const EVENT_KEEP = 12;
+  const ITEM_START = { draw_ten: 1, mirror_shield: 2, rotation: 1, swap_hand: 1 };
+  const WAIT_MS = 8000;
+  const OP_MS = 10000;
+  const RETRY_MS = 1500;
+
+  const P_ = (() => { try { return parent !== window && parent.document ? parent : null; } catch (e) { return null; } })();
+  const api = () => { try { return P_ && P_.MiniHubAuth && P_.MiniHubAuth.uno; } catch (e) { return null; } };
+  const cloud = () => { const a = api(); return a && a.on() ? a : null; };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const clone = o => JSON.parse(JSON.stringify(o));
+
+  async function ready() {
+    const t = Date.now();
+    let c = cloud();
+    while (!c && Date.now() - t < WAIT_MS) { await sleep(200); c = cloud(); }
+    return c;
+  }
+  async function run(fn) {
+    const c = await ready();
+    if (!c) throw new Error("offline");
+    return Promise.race([fn(c), sleep(OP_MS).then(() => { throw new Error("timeout"); })]);
+  }
+  // 即時監聽：尚未登入 / SDK 未載入時等待；連線中斷或權限錯誤時自動重試
+  function watch(start) {
+    let off = null, dead = false, timer = 0;
+    const stop = () => { if (off) { try { off(); } catch (e) { /* 忽略 */ } off = null; } };
+    function attach() {
+      clearTimeout(timer);
+      if (dead || off) return;
+      const c = cloud();
+      let u = null;
+      if (c) { try { u = start(c, () => { stop(); if (!dead) timer = setTimeout(attach, RETRY_MS); }); } catch (e) { u = null; } }
+      if (u) off = u; else if (!dead) timer = setTimeout(attach, RETRY_MS);
+    }
+    attach();
+    return () => { dead = true; clearTimeout(timer); stop(); };
+  }
+  function errCode(e) {
+    const code = String((e && e.code) || "");
+    if (/permission-denied|unauthenticated/.test(code)) return "perm";
+    return "network";
+  }
+  const safe = fn => async (...a) => {
+    try { return await fn(...a); } catch (e) {
+      try { console.error("[UNO online]", e && e.code, e && e.message); } catch (x) { /* 忽略 */ }
+      return { ok: false, error: errCode(e) };
+    }
+  };
+
+  // ===== 身份 =====
+  function me() {
+    let p = {};
+    try { p = (window.MiniHub && MiniHub.player()) || {}; } catch (e) { /* 忽略 */ }
+    if (p.loggedIn && p.uid) return { uid: p.uid, name: Array.from(String(p.name || p.displayName || "玩家").trim()).slice(0, 16).join("") || "玩家" };
+    return { uid: "", name: "" };
+  }
+
+  async function hashPass(pass, salt) {
+    const text = "uno|" + salt + "|" + pass;
+    try {
+      if (window.crypto && crypto.subtle) {
+        const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+      }
+    } catch (e) { /* 改用備援 */ }
+    let h1 = 5381, h2 = 52711;
+    for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); h1 = ((h1 * 33) ^ c) >>> 0; h2 = ((h2 * 31) + c) >>> 0; }
+    return "f" + h1.toString(16) + h2.toString(16);
+  }
+  const randomSalt = () => Array.from({ length: 12 }, () => Math.floor(Math.random() * 10)).join("");
+
+  // ================================
+  // 規則引擎：全部是對 ctx 的純函式，在交易裡執行
+  // ================================
+  function shuffle(list) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  function fullDeck() {
+    const d = [];
+    P.COLORS.forEach(color => {
+      d.push(`num0_${color}`);
+      for (let n = 1; n <= 9; n += 1) d.push(`num${n}_${color}`, `num${n}_${color}`);
+      ["skip", "reverse", "plus2"].forEach(kind => d.push(`${kind}_${color}`, `${kind}_${color}`));
+    });
+    for (let i = 0; i < 4; i += 1) d.push("wild", "wild_draw4");
+    return d;
+  }
+
+  const idxOf = (room, id) => room.players.findIndex(p => p.id === id);
+  const nameOf = (room, id) => { const p = room.players.find(x => x.id === id); return p ? p.name : "玩家"; };
+  const privOf = (ctx, uid) => (ctx.priv[uid] || (ctx.priv[uid] = { hand: [], items: {}, hv: 0 }));
+  const stepIdx = (room, from, steps) => { const n = room.players.length; return ((from + room.table.direction * steps) % n + n) % n; };
+
+  function ev(ctx, event) {
+    const r = ctx.room;
+    r.evN = (r.evN || 0) + 1;
+    r.events = (r.events || []).concat({ ...event, n: r.evN }).slice(-EVENT_KEEP);
+  }
+  // 手牌有變動：版本 +1（介面等「手牌版本 = 房間版本」才畫，避免兩份文件不同步）
+  function touch(ctx, uid) {
+    const pl = ctx.room.players[idxOf(ctx.room, uid)];
+    const pr = privOf(ctx, uid);
+    if (!pl) return;
+    pl.hv = (pl.hv || 0) + 1;
+    pr.hv = pl.hv;
+    pl.handCount = pr.hand.length;
+    ctx.dirty.add(uid);
+  }
+  function give(ctx, uid, count) {
+    const d = ctx.deck, pr = privOf(ctx, uid);
+    let got = 0;
+    for (let i = 0; i < count; i += 1) {
+      if (!d.draw.length && d.discard.length) { d.draw = shuffle(d.discard); d.discard = []; }
+      if (!d.draw.length) break;
+      pr.hand.push({ id: `c${d.n}`, face: d.draw.pop() });
+      d.n += 1;
+      got += 1;
+    }
+    ctx.deckDirty = true;
+    if (ctx.room.table) ctx.room.table.drawPileCount = d.draw.length;
+    return got;
+  }
+  function drawCards(ctx, uid, count) {
+    const got = give(ctx, uid, count);
+    const pl = ctx.room.players[idxOf(ctx.room, uid)];
+    if (pl) pl.saidUno = false;
+    touch(ctx, uid);
+    if (got) ev(ctx, { type: E.CARD_DRAWN, playerId: uid, count: got });
+    return got;
+  }
+  // 懲罰（+2、+4、抽十張）：對方有鏡面護盾就反彈給出牌的人
+  function penalize(ctx, targetId, count, byId) {
+    const pr = ctx.priv[targetId];
+    if (pr && pr.shield && byId && byId !== targetId) {
+      pr.shield = false;
+      ctx.dirty.add(targetId);
+      ev(ctx, { type: E.NOTICE, text: `${nameOf(ctx.room, targetId)} 的鏡面護盾把懲罰反彈給 ${nameOf(ctx.room, byId)}！` });
+      drawCards(ctx, byId, count);
+    } else {
+      drawCards(ctx, targetId, count);
+    }
+  }
+  const canPlay = (table, face) => face.startsWith("wild") || P.cardColor(face) === table.currentColor || P.cardSymbol(face) === P.cardSymbol(table.topCard.face);
+
+  function setTurn(ctx, steps) {
+    const r = ctx.room, t = r.table;
+    t.turnPlayerId = r.players[stepIdx(r, idxOf(r, t.turnPlayerId), steps)].id;
+    t.turnStartedAt = Date.now();
+    t.drew = false;
+  }
+
+  // 套用牌效果，回傳要前進幾位
+  function applyCard(ctx, uid, card, chosenColor) {
+    const r = ctx.room, t = r.table;
+    ctx.deck.discard.push(t.topCard.face);
+    ctx.deckDirty = true;
+    t.topCard = { id: card.id, face: card.face };
+    t.currentColor = P.cardColor(card.face) || chosenColor;
+    const symbol = P.cardSymbol(card.face);
+    if (symbol === "reverse" && r.players.length > 2) { t.direction *= -1; return 1; }
+    if (symbol === "skip" || symbol === "reverse") return 2;
+    if (symbol === "plus2" || symbol === "wild_draw4") {
+      const next = r.players[stepIdx(r, idxOf(r, uid), 1)].id;
+      penalize(ctx, next, symbol === "plus2" ? 2 : 4, uid);
+      return 2;
+    }
+    return 1;
+  }
+
+  function finishRound(ctx, winnerId, forceKind) {
+    const r = ctx.room;
+    const left = p => p.handCount || 0;
+    const winner = r.players.find(p => p.id === winnerId) || r.players[0];
+    const losers = r.players.filter(p => p !== winner).sort((a, b) => left(a) - left(b));
+    const gained = losers.reduce((sum, p) => sum + left(p) * 10, 0) || 85;
+    r.totals = r.totals || {}; r.wins = r.wins || {};
+    r.totals[winner.id] = (r.totals[winner.id] || 0) + gained;
+    r.wins[winner.id] = (r.wins[winner.id] || 0) + 1;
+    const kind = forceKind || (r.totals[winner.id] >= WIN_SCORE ? "game" : "round");
+    const ordered = kind === "game"
+      ? [...r.players].sort((a, b) => (b === winner) - (a === winner) || (r.totals[b.id] || 0) - (r.totals[a.id] || 0))
+      : [winner, ...losers];
+    r.results = {
+      kind, round: r.round, winnerId: winner.id,
+      rows: ordered.map((p, i) => ({
+        playerId: p.id, rank: i + 1, cardsLeft: p === winner ? 0 : left(p), roundScore: p === winner ? gained : 0,
+        totalScore: r.totals[p.id] || 0, wins: r.wins[p.id] || 0
+      }))
+    };
+    r.phase = kind === "game" ? "gameEnd" : "roundEnd";
+  }
+
+  function dealRound(ctx, resetItems) {
+    const r = ctx.room;
+    ctx.deck = { draw: shuffle(fullDeck()), discard: [], n: 0 };
+    ctx.deckDirty = true;
+    r.phase = "playing";
+    r.round += 1;
+    r.results = null;
+    // 起始翻開的牌：從牌堆挑一張數字牌
+    let k = ctx.deck.draw.length - 1;
+    while (k > 0 && !ctx.deck.draw[k].startsWith("num")) k -= 1;
+    const face = ctx.deck.draw.splice(k, 1)[0];
+    r.table = {
+      topCard: { id: `c${ctx.deck.n++}`, face }, currentColor: P.cardColor(face), direction: 1,
+      turnPlayerId: r.players[Math.floor(Math.random() * r.players.length)].id,
+      turnSeconds: TURN_SECONDS, turnStartedAt: Date.now(), drawPileCount: 0, drew: false
+    };
+    r.players.forEach(p => {
+      const old = ctx.priv[p.id];
+      ctx.priv[p.id] = { hand: [], items: resetItems || !old ? { ...ITEM_START } : old.items, hv: p.hv || 0 };
+      p.saidUno = false;
+      give(ctx, p.id, 7);
+      touch(ctx, p.id);
+    });
+    r.table.drawPileCount = ctx.deck.draw.length;
+    ev(ctx, { type: E.DEALT, round: r.round });
+  }
+
+  // 離開房間（對局中 = 棄權）
+  function leaveRoom(ctx, uid) {
+    const r = ctx.room, i = idxOf(r, uid);
+    if (i < 0) return null;
+    const pl = r.players[i];
+    const wasTurn = Boolean(r.table && r.phase === "playing" && r.table.turnPlayerId === uid);
+    const nextId = wasTurn ? r.players[stepIdx(r, i, 1)].id : null;
+    if (ctx.deck && ctx.priv[uid]) { ctx.deck.discard.push(...ctx.priv[uid].hand.map(c => c.face)); ctx.deckDirty = true; }
+    ctx.priv[uid] = null;
+    ctx.dirty.add(uid);
+    r.players.splice(i, 1);
+    r.memberUids = (r.memberUids || []).filter(u => u !== uid);
+    ev(ctx, { type: E.PLAYER_LEFT, playerId: uid, name: pl.name });
+    if (!r.players.length) { ctx.deleteRoom = true; return true; }
+    if (r.hostId === uid) {
+      r.hostId = r.players[0].id;
+      r.hostName = r.players[0].name;
+      ev(ctx, { type: E.HOST_CHANGED, fromId: uid, toId: r.hostId });
+    }
+    if (r.phase === "playing") {
+      if (r.players.length < MIN_PLAYERS) finishRound(ctx, r.players[0].id, "game");
+      else if (wasTurn) { r.table.turnPlayerId = nextId; r.table.turnStartedAt = Date.now(); r.table.drew = false; }
+    } else if (r.results) {
+      r.results.rows = r.results.rows.filter(row => idxOf(r, row.playerId) >= 0).map((row, n) => ({ ...row, rank: n + 1 }));
+      if (r.players.length < MIN_PLAYERS && r.phase === "roundEnd") { r.results.kind = "game"; r.phase = "gameEnd"; }
+    }
+    return true;
+  }
+
+  // 超時代打：還沒抽牌 → 抽一張（能出也不出，直接換人）；已抽過 → 換人
+  function autoTurn(ctx, uid) {
+    const r = ctx.room, t = r.table;
+    if (!t || r.phase !== "playing" || t.turnPlayerId !== uid) return null;
+    if (!t.drew) drawCards(ctx, uid, 1);
+    ev(ctx, { type: E.NOTICE, text: `${nameOf(r, uid)} 超過時間，自動換下一位` });
+    setTurn(ctx, 1);
+    return true;
+  }
+
+  // 每個操作需要讀哪些文件
+  function planFor(action, uid) {
+    switch (action.type) {
+      case A.PLAY: case A.USE_ITEM: case A.NEXT_ROUND: return room => ({ uids: room.players.map(p => p.id), deck: action.type !== A.NEXT_ROUND });
+      case A.DRAW: case A.LEAVE: return () => ({ uids: [uid], deck: true });
+      case "auto": return () => ({ uids: [action.target], deck: true });
+      default: return () => ({});
+    }
+  }
+
+  function apply(ctx, action, uid) {
+    const r = ctx.room;
+    const i = idxOf(r, uid);
+    if (action.type !== A.LEAVE && i < 0) return { error: "not_member", message: "你不在這個房間裡" };
+    const me_ = r.players[i];
+    const isHost = r.hostId === uid;
+    const myTurn = r.phase === "playing" && r.table && r.table.turnPlayerId === uid;
+
+    switch (action.type) {
+      case "hb": me_.hb = (me_.hb || 0) + 1; me_.connected = action.connected !== false; return true;
+      case A.LEAVE: return leaveRoom(ctx, uid);
+      case A.READY:
+        if (r.phase !== "waiting" || isHost) return null;
+        me_.isReady = Boolean(action.ready);
+        return true;
+      case A.START:
+        if (!isHost) return { error: "not_host", message: "只有房主可以開始遊戲" };
+        if (r.phase !== "waiting") return null;
+        if (r.players.length < MIN_PLAYERS) return { error: "few_players", message: "至少需要 2 位玩家" };
+        r.round = 0; r.totals = {}; r.wins = {};
+        dealRound(ctx, true);
+        return true;
+      case A.PLAY: {
+        if (!myTurn) return { error: "not_your_turn", message: "還沒輪到你" };
+        const pr = privOf(ctx, uid);
+        const card = pr.hand.find(c => c.id === action.cardId);
+        if (!card || !canPlay(r.table, card.face)) return { error: "not_playable", message: "這張牌現在不能出" };
+        if (card.face.startsWith("wild") && !P.COLORS.includes(action.chosenColor)) return { error: "need_color", message: "萬用牌要先選顏色" };
+        pr.hand = pr.hand.filter(c => c !== card);
+        touch(ctx, uid);
+        if (me_.handCount !== 1) me_.saidUno = false;
+        ev(ctx, { type: E.CARD_PLAYED, playerId: uid, card: { id: card.id, face: card.face }, chosenColor: action.chosenColor || null });
+        const steps = applyCard(ctx, uid, card, action.chosenColor);
+        if (!pr.hand.length) finishRound(ctx, uid); else setTurn(ctx, steps);
+        return true;
+      }
+      case A.DRAW: {
+        if (!myTurn) return { error: "not_your_turn", message: "還沒輪到你" };
+        if (r.table.drew) { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: "略過這一手，換下一位" }); return true; }
+        drawCards(ctx, uid, 1);
+        const drawn = privOf(ctx, uid).hand[me_.handCount - 1];
+        if (drawn && canPlay(r.table, drawn.face)) r.table.drew = true;
+        else { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: "抽到的牌不能出，換下一位" }); }
+        return true;
+      }
+      case A.UNO:
+        if (r.phase !== "playing" || me_.handCount > 2) return null;
+        me_.saidUno = true;
+        ev(ctx, { type: E.UNO_CALLED, playerId: uid });
+        return true;
+      case A.USE_ITEM: {
+        if (!myTurn) return { error: "not_your_turn", message: "道具只能在輪到你時使用" };
+        const pr = privOf(ctx, uid), key = action.itemKey;
+        if (!P.ITEM_KEYS.includes(key) || !(pr.items[key] > 0)) return { error: "no_item", message: "這個道具已經用完了" };
+        const needsTarget = key === "draw_ten" || key === "swap_hand";
+        const target = needsTarget ? r.players.find(p => p.id === action.targetId && p.id !== uid) : null;
+        if (needsTarget && !target) return { error: "need_target", message: "請先選一位玩家" };
+        pr.items[key] -= 1;
+        ctx.dirty.add(uid);
+        ev(ctx, { type: E.ITEM_USED, playerId: uid, targetId: target ? target.id : null, itemKey: key });
+        if (key === "draw_ten") penalize(ctx, target.id, 10, uid);
+        else if (key === "mirror_shield") pr.shield = true;
+        else if (key === "swap_hand") {
+          const other = privOf(ctx, target.id), mine = pr.hand;
+          pr.hand = other.hand; other.hand = mine;
+          touch(ctx, uid); touch(ctx, target.id);
+        } else if (key === "rotation") {
+          const hands = r.players.map(p => privOf(ctx, p.id).hand);
+          r.players.forEach((p, n) => {
+            // 每個人的手牌傳給「下一位」（依目前方向）
+            privOf(ctx, r.players[stepIdx(r, n, 1)].id).hand = hands[n];
+          });
+          r.players.forEach(p => touch(ctx, p.id));
+        }
+        return true;
+      }
+      case A.CHAT:
+        ev(ctx, { type: E.CHAT, playerId: uid, text: String(action.text || "").slice(0, 40) });
+        return true;
+      case A.NEXT_ROUND:
+        if (r.phase !== "roundEnd") return null;
+        dealRound(ctx, false);
+        return true;
+      case A.RESTART:
+        if (!isHost) return { error: "not_host", message: "只有房主可以再開一局" };
+        if (r.phase !== "gameEnd") return null;
+        r.phase = "waiting"; r.round = 0; r.table = null; r.results = null; r.totals = {}; r.wins = {};
+        r.players.forEach(p => { p.handCount = 0; p.saidUno = false; p.isReady = false; p.hv = (p.hv || 0) + 1; ctx.priv[p.id] = null; ctx.dirty.add(p.id); });
+        return true;
+      case "auto":
+        // 超時代打：必須還是同一手（避免多個人同時代打、或剛好有人出牌）
+        if (!r.table || r.table.turnPlayerId !== action.target || r.table.turnStartedAt !== action.startedAt) return null;
+        return autoTurn(ctx, action.target);
+      default:
+        return { error: "unknown_action", message: `不認得的操作：${action.type}` };
+    }
+  }
+
+  async function exec(code, action, who) {
+    const uid = who || me().uid;
+    if (!uid) return { ok: false, error: "login" };
+    return run(c => c.run(code, planFor(action, uid), ctx => apply(ctx, action, uid)));
+  }
+
+  // ================================
+  // 連線：回傳 transport（getState / send / subscribe / close）
+  // ================================
+  function connect(code, options = {}) {
+    const uid = me().uid;
+    return new Promise((resolve, reject) => {
+      const listeners = new Set();
+      let closed = false, room = null, priv = null, lastJson = "", lastN = null, prevHand = new Set(), ready_ = false;
+      let turnKey = "", turnAt = Date.now(), autoBusy = false, lastAuto = 0, chain = Promise.resolve();
+      const seen = {};   // uid → { hb, at }：用「心跳數字有沒有變」判斷斷線，不受各裝置時鐘誤差影響
+      const offs = [];
+      const timers = [];
+
+      const mePlayer = () => (room ? room.players.find(p => p.id === uid) : null);
+      const consistent = () => {
+        const pl = mePlayer();
+        if (!room || !pl) return false;
+        if (room.phase === "waiting") return true;
+        return Boolean(priv) && priv.hv === pl.hv;
+      };
+
+      function view() {
+        const now = Date.now();
+        const playing = room.phase === "playing";
+        const myTurn = playing && room.table && room.table.turnPlayerId === uid;
+        const hand = room.phase === "waiting" || !priv ? [] : priv.hand;
+        return {
+          version: P.VERSION,
+          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: room.maxPlayers, hostId: room.hostId, phase: room.phase, round: room.round },
+          meId: uid,
+          players: room.players.map(p => ({
+            id: p.id, name: p.name, isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
+            connected: p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
+          })),
+          table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount } : null,
+          hand: hand.map(c => ({ id: c.id, face: c.face, playable: Boolean(myTurn && canPlay(room.table, c.face)) })),
+          items: { ...ITEM_START, ...(priv && room.phase !== "waiting" ? priv.items : {}) },
+          results: room.results ? clone(room.results) : null
+        };
+      }
+
+      function sync() {
+        if (closed || !room || !consistent()) return;
+        const events = lastN === null ? [] : (room.events || []).filter(e => e.n > lastN).map(e => ({ ...e }));
+        lastN = room.evN || 0;
+        const handNow = new Set((priv && room.phase !== "waiting" ? priv.hand : []).map(c => c.id));
+        events.forEach(e => {
+          if (e.type === E.CARD_DRAWN && e.playerId === uid) {
+            e.cards = (priv ? priv.hand : []).filter(c => !prevHand.has(c.id)).slice(-e.count).map(c => ({ id: c.id, face: c.face }));
+          }
+        });
+        prevHand = handNow;
+        const state = view();
+        const json = JSON.stringify(state);
+        if (!ready_) { ready_ = true; lastJson = json; resolve(transport); return; }
+        if (json === lastJson && !events.length) return;
+        lastJson = json;
+        const message = { state, events };
+        setTimeout(() => { if (!closed) listeners.forEach(fn => fn(message)); }, 0);
+      }
+
+      function onRoom(next) {
+        if (closed) return;
+        if (!next || !next.players.some(p => p.id === uid)) {
+          // 房間被刪除 / 我已不在房內
+          if (!ready_) { closed = true; cleanup(); reject(new Error("gone")); return; }
+          if (!closed) { closed = true; cleanup(); if (options.onGone) options.onGone(); }
+          return;
+        }
+        room = next;
+        const now = Date.now();
+        room.players.forEach(p => { if (!seen[p.id] || seen[p.id].hb !== p.hb) seen[p.id] = { hb: p.hb, at: now }; });
+        const key = room.table ? `${room.table.turnPlayerId}:${room.table.turnStartedAt}` : "";
+        if (key !== turnKey) { turnKey = key; turnAt = now; }
+        sync();
+      }
+      function onPriv(next) { if (closed) return; priv = next; sync(); }
+
+      function cleanup() {
+        offs.forEach(off => { try { off(); } catch (e) { /* 忽略 */ } });
+        offs.length = 0;
+        timers.forEach(t => clearInterval(t));
+        timers.length = 0;
+        document.removeEventListener("visibilitychange", onVisible);
+        listeners.clear();
+      }
+
+      function localError(code, message) {
+        if (closed || !room || !consistent()) return;
+        const message_ = { state: view(), events: [{ type: E.ERROR, code, message }] };
+        setTimeout(() => { if (!closed) listeners.forEach(fn => fn(message_)); }, 0);
+      }
+
+      const ERRORS = { network: "連線不穩，請稍後再試", perm: "沒有權限：請先在 Firebase 開放 UNO 房間規則", login: "請先登入", gone: "房間已不存在" };
+      function send(action) {
+        if (!action || (closed && action.type !== A.LEAVE)) return;
+        chain = chain.then(async () => {
+          try {
+            const res = await safe(() => exec(code, action, uid))();
+            if (!res.ok && res.error !== "rejected") localError(res.error, res.message || ERRORS[res.error] || "操作失敗");
+          } catch (e) { /* 忽略 */ }
+        });
+        return undefined;
+      }
+
+      function heartbeat(connected = true) { exec(code, { type: "hb", connected }, uid).catch(() => {}); }
+      function onVisible() { heartbeat(document.visibilityState !== "hidden"); }
+
+      // 超時代打：輪到我 → 時間到馬上處理；輪到別人 → 多等幾秒（對方可能斷線了）
+      function tick() {
+        if (closed || !room || room.phase !== "playing" || !room.table || autoBusy) return;
+        const t = room.table;
+        const mine = t.turnPlayerId === uid;
+        const waited = Date.now() - turnAt;
+        if (waited < t.turnSeconds * 1000 + (mine ? 0 : GRACE_MS)) return;
+        if (Date.now() - lastAuto < 3000) return;
+        lastAuto = Date.now();
+        autoBusy = true;
+        exec(code, { type: "auto", target: t.turnPlayerId, startedAt: t.turnStartedAt }, uid).catch(() => {}).finally(() => { autoBusy = false; });
+      }
+
+      const transport = {
+        getState: () => view(),
+        send,
+        subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+        close() {
+          if (closed) return;
+          closed = true;
+          cleanup();
+        }
+      };
+
+      offs.push(watch((c, onErr) => c.subscribe(code, onRoom, onErr)));
+      offs.push(watch((c, onErr) => c.subscribePriv(code, uid, onPriv, onErr)));
+      timers.push(setInterval(() => heartbeat(document.visibilityState !== "hidden"), HB_MS));
+      timers.push(setInterval(tick, 1000));
+      document.addEventListener("visibilitychange", onVisible);
+      heartbeat(true);
+      setTimeout(() => { if (!ready_ && !closed) { closed = true; cleanup(); reject(new Error("timeout")); } }, WAIT_MS + OP_MS);
+    });
+  }
+
+  // ================================
+  // 大廳用：房間列表、建立、加入、離開
+  // ================================
+  const toLobby = r => ({
+    id: r.code, code: r.code, name: r.name, host: r.hostName, players: r.players.length, maxPlayers: r.maxPlayers,
+    visibility: r.visibility, locked: Boolean(r.passHash), phase: r.phase, mine: r.players.some(p => p.id === me().uid), theme: r.theme || null, at: r.at
+  });
+  const alive = r => Date.now() - r.at < ALIVE_MS;
+
+  async function createRoom({ name, code, password, theme, maxPlayers }) {
+    const m = me();
+    if (!m.uid) return { ok: false, error: "login" };
+    const salt = password ? randomSalt() : "";
+    const room = {
+      code, name, visibility: password ? "private" : "public", passSalt: salt, passHash: password ? await hashPass(password, salt) : "",
+      maxPlayers, hostId: m.uid, hostName: m.name, phase: "waiting", round: 0, theme: theme || null,
+      players: [{ id: m.uid, name: m.name, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 }],
+      memberUids: [m.uid], table: null, results: null, totals: {}, wins: {}, events: [], evN: 0, at: Date.now()
+    };
+    const res = await run(c => c.create(room));
+    return res.ok ? { ok: true, room: toLobby(room) } : res;
+  }
+
+  async function joinRoom(code, password) {
+    const m = me();
+    if (!m.uid) return { ok: false, error: "login" };
+    const cur = await run(c => c.get(code));
+    if (!cur) return { ok: false, error: "gone" };
+    const member = cur.players.some(p => p.id === m.uid);
+    let hash = "";
+    if (cur.passHash && !member) {
+      hash = await hashPass(String(password || ""), cur.passSalt || "");
+      if (hash !== cur.passHash) return { ok: false, error: "pass" };
+    }
+    const res = await run(c => c.run(code, () => ({}), ctx => {
+      const r = ctx.room, p = r.players.find(x => x.id === m.uid);
+      if (p) { p.connected = true; p.hb = (p.hb || 0) + 1; return true; }
+      if (r.passHash && r.passHash !== hash) return { error: "pass" };
+      if (r.phase !== "waiting") return { error: "started" };
+      if (r.players.length >= r.maxPlayers) return { error: "full" };
+      r.players.push({ id: m.uid, name: m.name, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 });
+      r.memberUids = (r.memberUids || []).concat(m.uid);
+      ev({ room: r }, { type: E.PLAYER_JOINED, playerId: m.uid });
+      return true;
+    }));
+    return res.ok ? { ok: true, room: toLobby(res.room) } : res;
+  }
+
+  const api_ = {
+    available: () => Boolean(api()),
+    me,
+    subscribeRooms: cb => watch((c, onErr) => c.subscribeList(rows => cb(rows.filter(alive).map(toLobby)), onErr)),
+    getRoom: safe(async code => { const r = await run(c => c.get(code)); return r ? { ok: true, room: toLobby(r) } : { ok: false, error: "gone" }; }),
+    mine: safe(async () => {
+      const uid = me().uid;
+      if (!uid) return { ok: true, rooms: [] };
+      const rows = await run(c => c.mine(uid));
+      return { ok: true, rooms: rows.filter(alive).sort((a, b) => b.at - a.at).map(toLobby) };
+    }),
+    createRoom: safe(createRoom),
+    joinRoom: safe(joinRoom),
+    leaveRoom: safe(code => exec(code, { type: A.LEAVE })),
+    connect
+  };
+  window.UnoNet = Object.freeze(api_);
+})();

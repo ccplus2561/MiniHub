@@ -14,7 +14,7 @@
   <script src="gate.js" defer></script>
   <script src="audio.js" defer></script>
   <script src="protocol.js" defer></script>
-  <script src="mock-server.js" defer></script>
+  <script src="net-server.js" defer></script>
   <script src="room.js" defer></script>
   <script src="game.js" defer></script>
 </head>
@@ -89,7 +89,7 @@
         <div class="rooms-column">
           <div class="section-heading">
             <div class="section-title-group">
-              <h2>所有房間 <span class="heading-count" id="room-count">03</span></h2>
+              <h2>所有房間 <span class="heading-count" id="room-count">00</span></h2>
             </div>
             <div class="room-tools">
               <label class="room-search" for="room-search-input">
@@ -166,11 +166,11 @@
     </section>
     <section class="modal-card password-modal-card" id="resume-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" hidden>
       <button class="modal-close" type="button" data-close-modal aria-label="關閉視窗"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-      <h2 id="resume-modal-title">載入雲端存檔？</h2>
-      <p class="modal-intro" id="resume-modal-intro">偵測到你上次進行中的對局，要接著玩嗎？</p>
+      <h2 id="resume-modal-title">回到房間？</h2>
+      <p class="modal-intro" id="resume-modal-intro">偵測到你還在一個房間裡，要回去嗎？</p>
       <div class="modal-form">
-        <button class="button button-primary join-submit" type="button" data-resume-accept><span>繼續對局</span><span class="button-arrow">↗</span></button>
-        <button class="button button-secondary join-submit" type="button" data-resume-discard><span>放棄存檔</span></button>
+        <button class="button button-primary join-submit" type="button" data-resume-accept><span>回到房間</span><span class="button-arrow">↗</span></button>
+        <button class="button button-secondary join-submit" type="button" data-resume-discard><span>離開該房間</span></button>
       </div>
     </section>
   </div>

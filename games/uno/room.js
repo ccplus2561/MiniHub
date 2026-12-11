@@ -5,7 +5,7 @@
   // 資料流向：
   //   玩家操作 → dispatch(action) → transport.send(action)
   //   伺服器回應 → receive({ state, events }) → 播事件動畫 → render(state)
-  // transport 目前是 mock-server.js 的假伺服器；資料格式見 protocol.js。
+  // transport 由 net-server.js 連到真正的伺服器（Firestore）；資料格式見 protocol.js。
 
   const P = window.UnoProtocol;
   const { ACTIONS: A, UI_ACTIONS: UI, EVENTS: E } = P;
@@ -25,9 +25,6 @@
   ];
   const EMOJIS = ["😀", "😂", "😮", "😭", "😡", "👍", "👏", "🎉"];
   const QUICK_MESSAGES = ["快點出牌～", "好牌！", "手下留情…", "再來一局！", "GG"];
-
-  const SHOW_DEV_PANEL = true; // 開發用假資料面板，正式上線時改成 false
-  const DEV_LOCAL = ["color", "items"]; // DEV 面板中只開視窗、不經過伺服器的按鈕
 
   let screen = null;
   let state = null;        // 伺服器給的 RoomView（只讀，不在介面裡改）
@@ -257,53 +254,6 @@
       <div class="room-notice" data-room-notice role="status" hidden></div>
       <div class="ov-backdrop" data-ov hidden>
         <section class="ov-card" data-ov-card role="dialog" aria-modal="true" tabindex="-1"></section>
-      </div>
-      <div class="dev-panel" data-dev-panel hidden>
-        <button class="dev-toggle" type="button" data-dev-toggle aria-expanded="false">DEV</button>
-        <div class="dev-body" data-dev-body hidden>
-          <strong>假資料（僅開發用）</strong>
-          <div class="dev-row">
-            <button type="button" data-dev="add">＋ 玩家加入</button>
-            <button type="button" data-dev="remove">－ 玩家離開</button>
-          </div>
-          <div class="dev-row">
-            <button type="button" data-dev="host">我是房主</button>
-            <button type="button" data-dev="guest">我不是房主</button>
-          </div>
-          <div class="dev-row">
-            <button type="button" data-dev="phase" data-dev-phase>切換：對局中</button>
-          </div>
-          <div class="dev-row">
-            <button type="button" data-dev="turn">下一位輪到</button>
-            <button type="button" data-dev="dir">反轉方向</button>
-          </div>
-          <strong>階段 4 視窗</strong>
-          <div class="dev-row">
-            <button type="button" data-dev="color">選色視窗</button>
-            <button type="button" data-dev="items">道具面板</button>
-          </div>
-          <div class="dev-row">
-            <button type="button" data-dev="itemtip">道具提示</button>
-            <button type="button" data-dev="emote">對方發話</button>
-          </div>
-          <div class="dev-row">
-            <button type="button" data-dev="transfer">房主移交</button>
-            <button type="button" data-dev="offline">斷線／重連</button>
-          </div>
-          <div class="dev-row">
-            <button type="button" data-dev="round">回合結算</button>
-            <button type="button" data-dev="final">遊戲結算</button>
-          </div>
-          <strong>階段 5 動畫</strong>
-          <div class="dev-row">
-            <button type="button" data-dev="redeal">重播發牌</button>
-            <button type="button" data-dev="myturn">輪到你</button>
-          </div>
-          <div class="dev-row">
-            <button type="button" data-dev="oppplay">對手出牌</button>
-            <button type="button" data-dev="oppdraw">對手抽牌</button>
-          </div>
-        </div>
       </div>`;
     return root;
   }
@@ -321,7 +271,6 @@
     renderControls();
     renderHand();
     applyBubbles();
-    renderDevPanel();
     renderResults();
     checkTurnChange();
   }
@@ -600,23 +549,6 @@
     if (text === "UNO!") sound.uno(); else sound.emote();
   }
 
-  function renderDevPanel() {
-    const panel = screen.querySelector("[data-dev-panel]");
-    panel.hidden = !SHOW_DEV_PANEL;
-    if (!SHOW_DEV_PANEL) return;
-    const count = state.players.length;
-    const playing = isPlaying();
-    const hasGuestBot = getOthers().some(player => player.id !== state.room.hostId);
-    panel.querySelector('[data-dev="add"]').disabled = count >= state.room.maxPlayers;
-    panel.querySelector('[data-dev="remove"]').disabled = !hasGuestBot || (playing && count <= 2);
-    ["turn", "dir", "redeal", "myturn", "oppplay", "oppdraw"].forEach(name => {
-      panel.querySelector(`[data-dev="${name}"]`).disabled = !playing;
-    });
-    panel.querySelector("[data-dev-phase]").textContent = inGame() ? "切換：等待中" : "切換：對局中";
-    panel.querySelector('[data-dev="host"]').classList.toggle("is-on", isHost());
-    panel.querySelector('[data-dev="guest"]').classList.toggle("is-on", !isHost());
-  }
-
   // 結算視窗由 state.results 決定要不要出現
   function renderResults() {
     const { results } = state;
@@ -836,10 +768,6 @@
       handleUiAction(action);
       return;
     }
-    if (type.startsWith("dev/")) {
-      if (typeof transport.simulate === "function") transport.simulate(type.slice(4));
-      return;
-    }
 
     // 開始新的一局（開局／下一回合／再來一局）前，先向大廳確認（未登入時會詢問同意條款）；回傳 false 就不開始
     if (type === A.START || type === A.NEXT_ROUND || type === A.RESTART) {
@@ -945,16 +873,6 @@
       dispatch(hit("[data-tool]").dataset.tool === "emote" ? { type: UI.TOGGLE_EMOTE } : { type: UI.OPEN_ITEMS });
     } else if (hit("[data-emote-send]")) {
       dispatch({ type: A.CHAT, text: hit("[data-emote-send]").dataset.emoteSend });
-    } else if (hit("[data-dev-toggle]")) {
-      const toggle = hit("[data-dev-toggle]");
-      const body = screen.querySelector("[data-dev-body]");
-      body.hidden = !body.hidden;
-      toggle.setAttribute("aria-expanded", String(!body.hidden));
-    } else if (hit("[data-dev]")) {
-      const name = hit("[data-dev]").dataset.dev;
-      if (name === "color") openColorPicker("萬用牌");
-      else if (name === "items") dispatch({ type: UI.OPEN_ITEMS });
-      else dispatch({ type: `dev/${name}` });
     } else if (hit("[data-room-audio]")) {
       const lobbyButton = document.querySelector('[data-audio="sfx"]');
       if (lobbyButton) lobbyButton.click();
@@ -1379,14 +1297,9 @@
 
     ui = createUiState();
     onLeave = options.onLeave;
-    // 之後接伺服器：把這行換成真正的連線物件（方法相同）
-    transport = options.transport || window.UnoMockServer.create({ room, isHost: Boolean(options.isHost), playerName: options.playerName, resume: options.resume });
-    const unsubscribeReceive = transport.subscribe(receive);
-    // 雲端存檔：每次牌桌有變化就把快照交給大廳（只有支援 snapshot 的 transport 才會觸發）
-    const unsubscribeSave = typeof options.onSnapshot === "function" && typeof transport.snapshot === "function"
-      ? transport.subscribe(() => options.onSnapshot(transport.snapshot()))
-      : null;
-    unsubscribe = () => { unsubscribeReceive(); if (unsubscribeSave) unsubscribeSave(); };
+    // 伺服器連線物件（net-server.js 的 UnoNet.connect 建立）
+    transport = options.transport;
+    unsubscribe = transport.subscribe(receive);
     inbox = Promise.resolve();
 
     screen.hidden = false;

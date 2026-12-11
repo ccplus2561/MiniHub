@@ -685,8 +685,100 @@ const ooxx = {
   }
 };
 
+/* ---------- 多人UNO：房間 + 牌桌同步（Firestore） ----------
+   games/uno/rooms/{房號}            公開牌桌（房間資訊、玩家、桌面、結算、一次性事件）
+   games/uno/rooms/{房號}/priv/{uid}  每位玩家自己的手牌與道具
+   games/uno/rooms/{房號}/priv/_deck  牌堆（抽牌用）
+   所有操作都用交易（讀房間 → 依需要讀手牌 / 牌堆 → 寫回），所以每個人看到的牌桌一定一致。 */
+const UNO_TTL = 12 * 3600000, UNO_MAX = 100;
+const unoRef = c => F.doc(F.db, "games", "uno", "rooms", String(c));
+const unoPrivRef = (c, u) => F.doc(F.db, "games", "uno", "rooms", String(c), "priv", String(u));
+const unoRoom = (c, x) => (x ? { ...x, code: String(c), at: Number(x.at) || 0 } : null);
+const unoLive = r => !!r && Date.now() - r.at < UNO_TTL;
+const unoPlain = o => JSON.parse(JSON.stringify(o));   // 同 OOXX：iframe 建立的物件寫入前要轉成這個 window 的純物件
+const uno = {
+  on: roomsOn,
+  uid: () => (roomsOn() ? F.auth.currentUser.uid : ""),
+  // 即時監聽房間列表：cb(room[])
+  subscribeList(cb, onErr) {
+    if (!roomsOn()) return null;
+    return F.onSnapshot(F.query(F.collection(F.db, "games", "uno", "rooms"), F.orderBy("at", "desc"), F.limit(UNO_MAX)), s => {
+      bump(s.size || 1, 0);
+      cb(s.docs.map(d => unoRoom(d.id, d.data())).filter(r => /^\d{6}$/.test(r.code) && unoLive(r)));
+    }, err => { if (onErr) onErr(err); });
+  },
+  // 即時監聽單一房間：cb(room | null)；null = 房間已被刪除（快取中的「不存在」不算）
+  subscribe(code, cb, onErr) {
+    if (!roomsOn()) return null;
+    return F.onSnapshot(unoRef(code), s => {
+      bump(1, 0);
+      if (s.exists()) cb(unoRoom(s.id, s.data()));
+      else if (!s.metadata.fromCache) cb(null);
+    }, err => { if (onErr) onErr(err); });
+  },
+  // 即時監聽自己的手牌文件：cb(資料 | null)
+  subscribePriv(code, uid, cb, onErr) {
+    if (!roomsOn()) return null;
+    return F.onSnapshot(unoPrivRef(code, uid), s => { bump(1, 0); cb(s.exists() ? s.data() : null); }, err => { if (onErr) onErr(err); });
+  },
+  async get(code) {
+    if (!roomsOn()) return null;
+    bump(1, 0);
+    const s = await F.getDoc(unoRef(code));
+    const r = s.exists() ? unoRoom(s.id, s.data()) : null;
+    return unoLive(r) ? r : null;
+  },
+  // 我所在的房間（memberUids 含我）；回傳 { live, stale }，過期的由呼叫端決定要不要清
+  async mine(uid) {
+    if (!roomsOn()) return [];
+    const s = await F.getDocs(F.query(F.collection(F.db, "games", "uno", "rooms"), F.where("memberUids", "array-contains", uid)));
+    bump(s.size || 1, 0);
+    return s.docs.map(d => unoRoom(d.id, d.data())).filter(r => unoLive(r));
+  },
+  // 建立房間：房號重複 / 已存在回 "exists"
+  async create(room) {
+    if (!roomsOn()) return { ok: false, error: "login" };
+    bump(1, 1);
+    return F.runTransaction(F.db, async tx => {
+      const s = await tx.get(unoRef(room.code));
+      if (s.exists() && unoLive(unoRoom(s.id, s.data()))) return { ok: false, error: "exists" };
+      tx.set(unoRef(room.code), unoPlain(room));
+      return { ok: true };
+    });
+  },
+  // 交易：plan(room) 回傳 { uids:[要讀的玩家手牌], deck:是否要讀牌堆 }；fn(ctx) 修改 ctx 後回傳
+  //   null = 放棄、{ error, message } = 被拒絕、其他 = 成功。ctx = { room, priv:{uid→文件|null}, deck, dirty:Set, deckDirty, deleteRoom }
+  async run(code, plan, fn) {
+    if (!roomsOn()) return { ok: false, error: "login" };
+    bump(1, 1);
+    return F.runTransaction(F.db, async tx => {
+      const s = await tx.get(unoRef(code));
+      const cur = s.exists() ? unoRoom(s.id, s.data()) : null;
+      if (!unoLive(cur)) return { ok: false, error: "gone" };
+      const need = plan(cur) || {};
+      const ctx = { room: unoPlain(cur), priv: {}, deck: null, dirty: new Set(), deckDirty: false, deleteRoom: false };
+      for (const u of need.uids || []) { const p = await tx.get(unoPrivRef(code, u)); ctx.priv[u] = p.exists() ? p.data() : null; }
+      if (need.deck) { const d = await tx.get(unoPrivRef(code, "_deck")); ctx.deck = d.exists() ? d.data() : null; }
+      const out = fn(ctx);
+      if (!out) return { ok: false, error: "rejected" };
+      if (out.error) return { ok: false, error: out.error, message: out.message };
+      if (ctx.deleteRoom) {
+        tx.delete(unoRef(code));
+        cur.players.forEach(p => tx.delete(unoPrivRef(code, p.id)));
+        tx.delete(unoPrivRef(code, "_deck"));
+        return { ok: true, deleted: true };
+      }
+      ctx.room.at = Date.now();
+      tx.set(unoRef(code), unoPlain(ctx.room));
+      ctx.dirty.forEach(u => { if (ctx.priv[u]) tx.set(unoPrivRef(code, u), unoPlain(ctx.priv[u])); else tx.delete(unoPrivRef(code, u)); });
+      if (ctx.deckDirty && ctx.deck) tx.set(unoPrivRef(code, "_deck"), unoPlain(ctx.deck));
+      return { ok: true, room: ctx.room };
+    });
+  }
+};
+
 window.MiniHubAuth = {
-  hasSession, scores, rooms, cards, ooxx,
+  hasSession, scores, rooms, cards, ooxx, uno,
   preload: () => boot().catch(() => {}),     // 按下「登入」時預先載入，之後彈出視窗才不會被瀏覽器擋
   ping, usage: () => ({ ...use }),
   // key: "google" | "github"

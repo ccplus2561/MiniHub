@@ -7,7 +7,7 @@
    * 介面只做兩件事：
    *   1. render(state)      把伺服器送來的 RoomView 畫出來
    *   2. dispatch(action)   把玩家的操作送出去
-   * 伺服器（目前由 mock-server.js 假裝）回傳 { state, events }：
+   * 伺服器（net-server.js，Firestore 即時同步）回傳 { state, events }：
    *   state  = 完整的 RoomView（每次都整包送，介面直接重畫）
    *   events = 這次變化的「一次性事件」，只用來播動畫、音效、提示，不存進狀態
    *

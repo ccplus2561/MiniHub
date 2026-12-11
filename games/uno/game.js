@@ -4,7 +4,6 @@
   // ================================
   // 設定常數
   // ================================
-  const GAME_ID = "uno";   // 與 js/games.js 的 id 相同（雲端存檔路徑 games/uno/saves/{uid}）
   const STORAGE_KEY = "uno.lobby-preferences";   // 存在 MiniHub.local（只有 App 版才真的保存）
   const DEFAULT_PLAYER_NAME = "派對玩家";
   const ROOM_CODE_LENGTH = 6;
@@ -39,40 +38,6 @@
     cards.push({ name: "teal", art: "assets/wild_draw4.svg" });
     return cards;
   })());
-
-  const DEFAULT_ROOMS = Object.freeze([
-    {
-      id: "demo-room-01",
-      name: "今晚不准放水",
-      code: "UNO728",
-      host: "小紅",
-      players: 3,
-      maxPlayers: 6,
-      visibility: "public",
-      themeIndex: 0
-    },
-    {
-      id: "demo-room-02",
-      name: "下班來一局！",
-      code: "PLAY52",
-      host: "阿藍",
-      players: 2,
-      maxPlayers: 4,
-      visibility: "public",
-      themeIndex: 1
-    },
-    {
-      id: "demo-room-03",
-      name: "週末好友俱樂部",
-      code: "PARTY8",
-      host: "綠茶",
-      players: 5,
-      maxPlayers: 8,
-      visibility: "private",
-      password: "1234",
-      themeIndex: 2
-    }
-  ]);
 
   // ================================
   // DOM
@@ -128,92 +93,73 @@
   };
 
   // ================================
-  // 雲端存檔：登入後，對局進行中（對局／回合結算）會保存牌桌；回到等待室、遊戲結束或離開房間就清除。
-  // 資料路徑 games/uno/saves/{uid}（由 MiniHub.cloud 讀寫）。
+  // 伺服器連線（net-server.js）：房間列表、建立、加入都走 Firestore，牌桌狀態由伺服器同步
   // ================================
-  const cloud = window.MiniHub && MiniHub.cloud ? MiniHub.cloud(GAME_ID) : null;
-  const cloudState = { uid: "", busy: false, hasRemote: false, pending: null };
+  const NET = window.UnoNet;
+  const NET_ERRORS = {
+    login: "請先登入再使用。",
+    network: "連線失敗，請檢查網路後再試。",
+    perm: "沒有權限：請先在 Firebase 開放 UNO 房間規則。",
+    gone: "找不到這組代碼的房間，可能已經關閉了。",
+    pass: "密碼錯誤，請再試一次。",
+    full: "這個房間已滿，試試其他房間吧。",
+    started: "這個房間已經開始遊戲了，等下一局再加入吧。",
+    exists: "房間代碼重複，請再試一次。"
+  };
+  const netError = result => NET_ERRORS[result && result.error] || "操作失敗，請稍後再試。";
+  const PHASE_LABELS = { waiting: "等待中", playing: "對局中", roundEnd: "回合結算", gameEnd: "遊戲結算" };
+  const net = { stopRooms: null, checkedUid: "", resume: null };
 
   const myUid = () => { try { return MiniHub.player().uid || ""; } catch (error) { return ""; } };
 
-  function packRoomMeta(room) {
-    return {
-      id: room.id, name: room.name, code: room.code, host: room.host,
-      maxPlayers: room.maxPlayers, visibility: room.visibility,
-      password: room.password || "", theme: getRoomTheme(room)
-    };
-  }
-
-  function cloudSaveSnapshot(room, isHost, snapshot) {
-    if (!cloud || !cloudState.uid || cloudState.uid !== myUid()) return;
-    const phase = snapshot && snapshot.room && snapshot.room.phase;
-    if (phase === "playing" || phase === "roundEnd") {
-      cloudState.hasRemote = true;
-      cloud.save({ v: 1, playing: true, isHost: Boolean(isHost), room: packRoomMeta(room), snap: snapshot });
-    } else {
-      cloudClear();
-    }
-  }
-
-  function cloudClear() {
-    if (!cloud || !cloudState.uid || !cloudState.hasRemote) return;
-    cloudState.hasRemote = false;
-    cloud.save({ v: 1, playing: false });
-    cloud.flush();
-  }
-
-  function unpackSave(data) {
-    if (!data || data.v !== 1 || data.playing !== true || !data.room || !data.snap) return null;
-    const snap = data.snap;
-    if (!snap.room || !Array.isArray(snap.players) || !Array.isArray(snap.hand) || !snap.players.length) return null;
-    if (snap.room.phase !== "playing" && snap.room.phase !== "roundEnd") return null;
-    return data;
-  }
-
-  async function syncCloud() {
-    if (!cloud) return;
+  // 登入後才訂閱房間列表；登出就停掉
+  function syncSession() {
     const uid = myUid();
-    if (!uid) { cloudState.uid = ""; cloudState.hasRemote = false; return; }
-    if (uid === cloudState.uid || cloudState.busy) return;
-    cloudState.busy = true;
-    try {
-      const result = await cloud.load();
-      if (!result.ok) return; // 讀取失敗：不寫入，避免覆蓋雲端資料
-      const saved = unpackSave(result.data);
-      cloudState.hasRemote = Boolean(saved);
-      cloudState.uid = uid;
-      // 已經在牌桌裡就不打擾：保留雲端存檔，離開或下一次存檔時才會更新
-      if (saved && !state.inRoom) offerResume(saved);
-    } finally { cloudState.busy = false; }
-  }
 
-  function offerResume(saved) {
-    cloudState.pending = saved;
-    openModal("resume");
-    dom.resumeIntro.textContent = `偵測到你上次進行中的「${saved.room.name}」（第 ${saved.snap.room.round} 回合），要接著玩嗎？`;
-  }
-
-  function resumeFromCloud() {
-    const saved = cloudState.pending;
-    cloudState.pending = null;
-    if (!saved) return;
-    const meta = saved.room;
-    let room = findRoomByCode(meta.code);
-    if (!room) {
-      room = { ...meta, players: saved.snap.players.length };
-      state.rooms.unshift(room);
-      renderRooms();
+    if (!uid || !NET || !NET.available()) {
+      if (net.stopRooms) { net.stopRooms(); net.stopRooms = null; }
+      net.checkedUid = "";
+      if (state.rooms.length) { state.rooms = []; renderRooms(); }
+      return;
     }
+
+    if (!net.stopRooms) {
+      net.stopRooms = NET.subscribeRooms(rows => { state.rooms = rows; renderRooms(); });
+    }
+
+    if (net.checkedUid !== uid) {
+      net.checkedUid = uid;
+      checkMyRoom();
+    }
+  }
+
+  // 我還在某個房間裡（斷線、重新整理）：詢問要不要回去
+  async function checkMyRoom() {
+    const result = await NET.mine();
+    if (!result.ok || !result.rooms.length || state.inRoom || state.entering) return;
+    offerResume(result.rooms[0]);
+  }
+
+  function offerResume(room) {
+    net.resume = room;
+    openModal("resume");
+    dom.resumeIntro.textContent = `你還在「${room.name}」房間裡（${PHASE_LABELS[room.phase] || "進行中"}），要回去嗎？`;
+  }
+
+  async function resumeRoom() {
+    const room = net.resume;
+    net.resume = null;
+    if (!room) return;
     closeModal(false);
     showRoomBrowser(false);
-    enterRoom(room, saved.isHost, "", saved.snap);
-    showToast("已載入上次的對局");
+    await enterRoom(room, "已回到房間");
   }
 
-  function discardCloudSave() {
-    cloudState.pending = null;
-    cloudClear();
+  async function leaveOldRoom() {
+    const room = net.resume;
+    net.resume = null;
     closeModal();
+    if (room) await NET.leaveRoom(room.code);
   }
 
   const sound = new Proxy({}, {
@@ -421,8 +367,8 @@
     dom.createCardPreviewImage.src = card.art;
   }
 
-  function createRoom(form) {
-    if (state.isPaused) {
+  async function createRoom(form) {
+    if (state.isPaused || state.busy) {
       return;
     }
 
@@ -437,64 +383,108 @@
       return;
     }
 
-    if (!/^\d{6}$/.test(code) || findRoomByCode(code)) {
-      code = getUniqueRoomCode();
-    }
-
-    // 卡片若在開啟視窗後被其他房間佔用，重新抽一張不重複的
-    const card = state.pendingCard && !isCardUsed(state.pendingCard) ? state.pendingCard : getUniqueRoomCard();
-
-    // 有密碼＝私人房間，沒有密碼＝公開房間
-    const visibility = password ? "private" : "public";
-
-    const room = {
-      id: `local-room-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      name: roomName,
-      code,
-      host: state.playerName,
-      players: 1,
-      maxPlayers: DEFAULT_MAX_PLAYERS,
-      visibility,
-      password,
-      theme: card
-    };
-
-    state.rooms.unshift(room);
-    renderRooms();
-    closeModal(false);
-    showRoomBrowser(false);
-    dom.createRoomForm.reset();
-    sound.success();
-    enterRoom(room, true, `${visibility === "private" ? "私人" : "公開"}房間已建立！房間ID：${room.code}。`);
-  }
-
-  // 進入房間／牌桌畫面；若畫面檔案不存在則退回提示訊息
-  function enterRoom(room, isHost, fallbackMessage, resume) {
-    if (window.UnoRoom && typeof window.UnoRoom.enter === "function") {
-      state.inRoom = true;
-      window.UnoRoom.enter(room, {
-        isHost,
-        playerName: state.playerName,
-        resume,
-        onSnapshot: snapshot => cloudSaveSnapshot(room, isHost, snapshot),
-        onLeave: () => {
-          state.inRoom = false;
-          cloudClear();   // 主動離開（對局中 = 棄權）：清除雲端存檔
-          showRoomBrowser(false);
-        }
-      });
+    if (!NET || !NET.available()) {
+      showToast("多人UNO需要從 MiniHub 首頁登入後進入才能連線。", "error");
+      sound.error();
       return;
     }
 
-    showToast(fallbackMessage);
+    state.busy = true;
+
+    try {
+      // 還在其他房間裡：先回去或離開，避免同時待在兩個房間
+      const mine = await NET.mine();
+
+      if (mine.ok && mine.rooms.length) {
+        closeModal(false);
+        offerResume(mine.rooms[0]);
+        return;
+      }
+
+      if (!/^\d{6}$/.test(code) || findRoomByCode(code)) {
+        code = getUniqueRoomCode();
+      }
+
+      // 卡片若在開啟視窗後被其他房間佔用，重新抽一張不重複的
+      const card = state.pendingCard && !isCardUsed(state.pendingCard) ? state.pendingCard : getUniqueRoomCard();
+      let result = null;
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        result = await NET.createRoom({ name: roomName, code, password, theme: card, maxPlayers: DEFAULT_MAX_PLAYERS });
+
+        if (result.ok || result.error !== "exists") {
+          break;
+        }
+
+        code = getUniqueRoomCode();
+      }
+
+      if (!result.ok) {
+        showToast(netError(result), "error");
+        sound.error();
+        return;
+      }
+
+      closeModal(false);
+      showRoomBrowser(false);
+      dom.createRoomForm.reset();
+      sound.success();
+      await enterRoom(result.room, `${password ? "私人" : "公開"}房間已建立！房間ID：${result.room.code}。`);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  // 連到伺服器並進入牌桌畫面
+  async function enterRoom(room, message) {
+    if (state.entering) {
+      return false;
+    }
+
+    state.entering = true;
+
+    try {
+      const transport = await NET.connect(room.code, {
+        // 房間被關閉（例如最後一位玩家離開）或自己已不在房內
+        onGone: () => {
+          showToast("這個房間已經關閉了。", "error");
+
+          if (window.UnoRoom) {
+            window.UnoRoom.leave();
+          }
+        }
+      });
+
+      state.inRoom = true;
+      window.UnoRoom.enter(room, {
+        playerName: state.playerName,
+        transport,
+        onLeave: () => {
+          state.inRoom = false;
+          showRoomBrowser(false);
+        }
+      });
+
+      if (message) {
+        showToast(message);
+      }
+
+      return true;
+    } catch (error) {
+      showToast(error && error.message === "gone" ? NET_ERRORS.gone : NET_ERRORS.network, "error");
+      sound.error();
+      return false;
+    } finally {
+      state.entering = false;
+    }
   }
 
   function findRoomByCode(code) {
     return state.rooms.find(room => room.code === code) || null;
   }
 
-  function joinRoom(code, enteredPassword) {
-    if (state.isPaused) {
+  async function joinRoom(code, enteredPassword) {
+    if (state.isPaused || state.busy) {
       return;
     }
 
@@ -506,37 +496,71 @@
       return;
     }
 
-    const room = findRoomByCode(normalizedCode);
-
-    if (!room) {
-      showToast("目前展示清單中找不到這組代碼，請確認後再試一次。", "error");
+    if (!NET || !NET.available()) {
+      showToast("多人UNO需要從 MiniHub 首頁登入後進入才能連線。", "error");
       sound.error();
       return;
     }
 
-    if (room.players >= room.maxPlayers) {
-      showToast("這個房間已滿，試試其他房間吧。", "error");
-      sound.error();
-      return;
-    }
+    state.busy = true;
 
-    // 房間有密碼：彈出密碼視窗，驗證通過才加入
-    if (room.password && enteredPassword === undefined) {
-      openModal("password", room.code);
-      return;
-    }
+    try {
+      const found = await NET.getRoom(normalizedCode);
 
-    if (room.password && String(enteredPassword).trim() !== room.password) {
-      dom.passwordInput.value = "";
-      dom.passwordInput.focus();
-      showToast("密碼錯誤，請再試一次。", "error");
-      sound.error();
-      return;
-    }
+      if (!found.ok) {
+        showToast(netError(found), "error");
+        sound.error();
+        return;
+      }
 
-    closeModal(false);
-    sound.success();
-    enterRoom(room, false, `找到「${room.name}」了！多人連線功能尚未開放，這裡先展示加入流程。`);
+      const room = found.room;
+
+      // 還在其他房間裡：先回去或離開
+      const mine = await NET.mine();
+
+      if (mine.ok && mine.rooms.some(entry => entry.code !== room.code)) {
+        closeModal(false);
+        offerResume(mine.rooms.find(entry => entry.code !== room.code));
+        return;
+      }
+
+      if (!room.mine && room.players >= room.maxPlayers) {
+        showToast(NET_ERRORS.full, "error");
+        sound.error();
+        return;
+      }
+
+      if (!room.mine && room.phase !== "waiting") {
+        showToast(NET_ERRORS.started, "error");
+        sound.error();
+        return;
+      }
+
+      // 房間有密碼：彈出密碼視窗，由伺服器驗證密碼
+      if (room.locked && !room.mine && enteredPassword === undefined) {
+        openModal("password", room.code);
+        return;
+      }
+
+      const result = await NET.joinRoom(room.code, enteredPassword === undefined ? "" : String(enteredPassword).trim());
+
+      if (!result.ok) {
+        if (result.error === "pass") {
+          dom.passwordInput.value = "";
+          dom.passwordInput.focus();
+        }
+
+        showToast(netError(result), "error");
+        sound.error();
+        return;
+      }
+
+      closeModal(false);
+      sound.success();
+      await enterRoom(result.room);
+    } finally {
+      state.busy = false;
+    }
   }
 
   function openModal(modalName, roomCode = "") {
@@ -626,7 +650,7 @@
 
   function createRoomMeta(room) {
     const meta = makeElement("div", "room-meta");
-    const players = makeElement("span", "", `♟ ${room.players} 人`);
+    const players = makeElement("span", "", `♟ ${room.players}/${room.maxPlayers} 人`);
     const roomId = makeElement("span", "room-id", `ID ${room.code}`);
 
     meta.append(players, roomId);
@@ -641,7 +665,7 @@
     const nameLine = makeElement("div", "room-name-line");
     const name = makeElement("strong", "room-name", room.name);
     const badge = makeElement("span", `room-badge ${visibility.badgeClass}`, visibility.label);
-    const button = makeElement("button", "room-join-button", "加入房間");
+    const button = makeElement("button", "room-join-button", room.mine ? "回到房間" : room.phase !== "waiting" ? "遊戲中" : "加入房間");
 
     const art = createRoomArt(room, theme);
 
@@ -652,7 +676,7 @@
     info.append(nameLine, createRoomMeta(room));
     button.type = "button";
     button.dataset.joinCode = room.code;
-    button.disabled = room.players >= room.maxPlayers;
+    button.disabled = !room.mine && (room.players >= room.maxPlayers || room.phase !== "waiting");
     button.setAttribute("aria-label", `加入房間 ${room.name}`);
 
     card.append(art, info, button);
@@ -779,12 +803,12 @@
 
   function handleDocumentClick(event) {
     if (event.target.closest("[data-resume-accept]")) {
-      resumeFromCloud();
+      resumeRoom();
       return;
     }
 
     if (event.target.closest("[data-resume-discard]")) {
-      discardCloudSave();
+      leaveOldRoom();
       return;
     }
 
@@ -864,13 +888,7 @@
     dom.quickRoomCode.addEventListener("input", normalizeRoomCodeInput);
     window.addEventListener("pagehide", savePreferences);
 
-    if (cloud) {
-      MiniHub.onChange(syncCloud);
-      window.addEventListener("pagehide", () => cloud.flush());
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "hidden") cloud.flush();
-      });
-    }
+    MiniHub.onChange(syncSession);
   }
 
   // ================================
@@ -883,12 +901,12 @@
     const accountName = MiniHub.player().loggedIn ? MiniHub.player().name : "";
     state.playerName = savedName.trim().slice(0, 16) || String(accountName || "").trim().slice(0, 16) || DEFAULT_PLAYER_NAME;
     state.sfxEnabled = savedPreferences.sfxEnabled !== false;
-    state.rooms = DEFAULT_ROOMS.map(room => ({ ...room }));
+    state.rooms = [];
 
     attachInputHandlers();
     renderRooms();
     syncAudioPreferences();
-    syncCloud();
+    syncSession();
   }
 
   initialize();
