@@ -4,7 +4,7 @@
   // ================================
   // 設定常數
   // ================================
-  const GAME_ID = "uno-party";
+  const GAME_ID = "uno";   // 與 js/games.js 的 id 相同（雲端存檔路徑 games/uno/saves/{uid}）
   const STORAGE_KEY = "uno.lobby-preferences";   // 存在 MiniHub.local（只有 App 版才真的保存）
   const DEFAULT_PLAYER_NAME = "派對玩家";
   const ROOM_CODE_LENGTH = 6;
@@ -97,6 +97,8 @@
     createCardPreview: $("create-room-card-preview"),
     createCardPreviewImage: $("create-room-card-image"),
     passwordModal: $("password-modal"),
+    resumeModal: $("resume-modal"),
+    resumeIntro: $("resume-modal-intro"),
     passwordForm: $("join-password-form"),
     passwordInput: $("join-room-password"),
     passwordIntro: $("password-modal-intro"),
@@ -121,8 +123,98 @@
     playerName: DEFAULT_PLAYER_NAME,
     sfxEnabled: true,
     isPaused: false,
-    toastTimer: null
+    toastTimer: null,
+    inRoom: false
   };
+
+  // ================================
+  // 雲端存檔：登入後，對局進行中（對局／回合結算）會保存牌桌；回到等待室、遊戲結束或離開房間就清除。
+  // 資料路徑 games/uno/saves/{uid}（由 MiniHub.cloud 讀寫）。
+  // ================================
+  const cloud = window.MiniHub && MiniHub.cloud ? MiniHub.cloud(GAME_ID) : null;
+  const cloudState = { uid: "", busy: false, hasRemote: false, pending: null };
+
+  const myUid = () => { try { return MiniHub.player().uid || ""; } catch (error) { return ""; } };
+
+  function packRoomMeta(room) {
+    return {
+      id: room.id, name: room.name, code: room.code, host: room.host,
+      maxPlayers: room.maxPlayers, visibility: room.visibility,
+      password: room.password || "", theme: getRoomTheme(room)
+    };
+  }
+
+  function cloudSaveSnapshot(room, isHost, snapshot) {
+    if (!cloud || !cloudState.uid || cloudState.uid !== myUid()) return;
+    const phase = snapshot && snapshot.room && snapshot.room.phase;
+    if (phase === "playing" || phase === "roundEnd") {
+      cloudState.hasRemote = true;
+      cloud.save({ v: 1, playing: true, isHost: Boolean(isHost), room: packRoomMeta(room), snap: snapshot });
+    } else {
+      cloudClear();
+    }
+  }
+
+  function cloudClear() {
+    if (!cloud || !cloudState.uid || !cloudState.hasRemote) return;
+    cloudState.hasRemote = false;
+    cloud.save({ v: 1, playing: false });
+    cloud.flush();
+  }
+
+  function unpackSave(data) {
+    if (!data || data.v !== 1 || data.playing !== true || !data.room || !data.snap) return null;
+    const snap = data.snap;
+    if (!snap.room || !Array.isArray(snap.players) || !Array.isArray(snap.hand) || !snap.players.length) return null;
+    if (snap.room.phase !== "playing" && snap.room.phase !== "roundEnd") return null;
+    return data;
+  }
+
+  async function syncCloud() {
+    if (!cloud) return;
+    const uid = myUid();
+    if (!uid) { cloudState.uid = ""; cloudState.hasRemote = false; return; }
+    if (uid === cloudState.uid || cloudState.busy) return;
+    cloudState.busy = true;
+    try {
+      const result = await cloud.load();
+      if (!result.ok) return; // 讀取失敗：不寫入，避免覆蓋雲端資料
+      const saved = unpackSave(result.data);
+      cloudState.hasRemote = Boolean(saved);
+      cloudState.uid = uid;
+      // 已經在牌桌裡就不打擾：保留雲端存檔，離開或下一次存檔時才會更新
+      if (saved && !state.inRoom) offerResume(saved);
+    } finally { cloudState.busy = false; }
+  }
+
+  function offerResume(saved) {
+    cloudState.pending = saved;
+    openModal("resume");
+    dom.resumeIntro.textContent = `偵測到你上次進行中的「${saved.room.name}」（第 ${saved.snap.room.round} 回合），要接著玩嗎？`;
+  }
+
+  function resumeFromCloud() {
+    const saved = cloudState.pending;
+    cloudState.pending = null;
+    if (!saved) return;
+    const meta = saved.room;
+    let room = findRoomByCode(meta.code);
+    if (!room) {
+      room = { ...meta, players: saved.snap.players.length };
+      state.rooms.unshift(room);
+      renderRooms();
+    }
+    closeModal(false);
+    showRoomBrowser(false);
+    enterRoom(room, saved.isHost, "", saved.snap);
+    showToast("已載入上次的對局");
+  }
+
+  function discardCloudSave() {
+    cloudState.pending = null;
+    cloudClear();
+    closeModal();
+  }
 
   const sound = new Proxy({}, {
     get(target, methodName) {
@@ -377,12 +469,19 @@
   }
 
   // 進入房間／牌桌畫面；若畫面檔案不存在則退回提示訊息
-  function enterRoom(room, isHost, fallbackMessage) {
+  function enterRoom(room, isHost, fallbackMessage, resume) {
     if (window.UnoRoom && typeof window.UnoRoom.enter === "function") {
+      state.inRoom = true;
       window.UnoRoom.enter(room, {
         isHost,
         playerName: state.playerName,
-        onLeave: () => showRoomBrowser(false)
+        resume,
+        onSnapshot: snapshot => cloudSaveSnapshot(room, isHost, snapshot),
+        onLeave: () => {
+          state.inRoom = false;
+          cloudClear();   // 主動離開（對局中 = 棄權）：清除雲端存檔
+          showRoomBrowser(false);
+        }
       });
       return;
     }
@@ -450,6 +549,7 @@
     dom.createModal.hidden = modalName !== "create";
     dom.joinModal.hidden = modalName !== "join";
     dom.passwordModal.hidden = modalName !== "password";
+    dom.resumeModal.hidden = modalName !== "resume";
 
     if (modalName === "create") {
       dom.createRoomName.value = "";
@@ -486,6 +586,7 @@
     dom.createModal.hidden = true;
     dom.joinModal.hidden = true;
     dom.passwordModal.hidden = true;
+    dom.resumeModal.hidden = true;
 
     if (playSound) {
       sound.close();
@@ -677,6 +778,16 @@
   }
 
   function handleDocumentClick(event) {
+    if (event.target.closest("[data-resume-accept]")) {
+      resumeFromCloud();
+      return;
+    }
+
+    if (event.target.closest("[data-resume-discard]")) {
+      discardCloudSave();
+      return;
+    }
+
     if (handleShowRoomsClick(event)) {
       return;
     }
@@ -752,6 +863,14 @@
     dom.joinRoomCode.addEventListener("input", normalizeRoomCodeInput);
     dom.quickRoomCode.addEventListener("input", normalizeRoomCodeInput);
     window.addEventListener("pagehide", savePreferences);
+
+    if (cloud) {
+      MiniHub.onChange(syncCloud);
+      window.addEventListener("pagehide", () => cloud.flush());
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") cloud.flush();
+      });
+    }
   }
 
   // ================================
@@ -769,6 +888,7 @@
     attachInputHandlers();
     renderRooms();
     syncAudioPreferences();
+    syncCloud();
   }
 
   initialize();

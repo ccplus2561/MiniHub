@@ -94,10 +94,10 @@ window.GAMES = [
     tags: { single: false, multi: true, desktop: true, kbd: false, mobileP: true, touch: true, score: false, cloud: true }
   },
   {
-    id: "uno", title: "UNO Party", category: "紙牌", emoji: "🃏", icon: "icons/uno.svg",
+    id: "uno", title: "多人UNO", category: "紙牌", emoji: "🃏", icon: "icons/uno.svg",
     colors: ["#d7263d", "#3a0a14"], path: "games/uno/index.html",
-    desc: "和朋友一起玩的 UNO 多人派對！\n規則：2–10 位玩家同場，先出完手牌者獲勝；有跳過、迴轉、+2、萬用牌與特殊道具，可建立公開或私人房間。\n操作：滑鼠／觸控點擊選牌與出牌；可用房間代碼加入好友的房間。",
+    desc: "和朋友一起玩的多人 UNO！\n規則：2–10 位玩家同場，先出完手牌者獲勝；有跳過、迴轉、+2、萬用牌與特殊道具，可建立公開或私人房間。\n操作：滑鼠／觸控點擊選牌與出牌；可用房間代碼加入好友的房間。\n雲端存檔：登入後，對局進行中的牌桌會自動存到雲端，下次進來可接著玩；離開房間或遊戲結束即清除。",
     how: "", featured: false, music: false,
-    tags: { single: false, multi: true, desktop: true, kbd: false, mobileP: true, touch: true, score: false, cloud: false }
+    tags: { single: false, multi: true, desktop: true, kbd: false, mobileP: true, touch: true, score: false, cloud: true }
   }
 ];

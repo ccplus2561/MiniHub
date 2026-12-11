@@ -32,7 +32,7 @@
   const pick = list => list[Math.floor(Math.random() * list.length)];
   const clone = value => (value == null ? value : JSON.parse(JSON.stringify(value)));
 
-  function create({ room, isHost, playerName }) {
+  function create({ room, isHost, playerName, resume }) {
     let seq = 0;
     const newId = prefix => `${prefix}${(seq += 1)}`;
     const listeners = new Set();
@@ -74,7 +74,24 @@
       return bot;
     }
 
-    if (!isHost) {
+    if (resume) {
+      // 雲端存檔還原：把存下來的牌桌整包放回來（自己固定是最後一位）
+      Object.assign(s, {
+        room: { ...s.room, ...resume.room },
+        players: resume.players.map(player => ({ ...player })),
+        table: resume.table ? { ...resume.table, turnStartedAt: Date.now() } : null,
+        hand: resume.hand.map(card => ({ id: card.id, face: card.face })),
+        items: { ...s.items, ...resume.items },
+        results: resume.results || null,
+        nameCursor: resume.nameCursor || 0,
+        totals: { ...resume.totals },
+        wins: { ...resume.wins }
+      });
+      seq = resume.seq || 0;
+      const saved = s.players.find(player => player.id === me.id);
+      if (saved) { Object.assign(me, saved); s.players[s.players.indexOf(saved)] = me; } else s.players.push(me);
+      me.connected = true;
+    } else if (!isHost) {
       const host = addBot({ name: room.host || "房主", isReady: true });
       s.room.hostId = host.id;
       const extra = Math.max(0, Math.min(room.players || 1, s.room.maxPlayers - 1) - 1);
@@ -413,6 +430,22 @@
       return undefined;
     }
 
+    // 雲端存檔用：目前牌桌的精簡快照（resume 的反向）
+    function snapshot() {
+      return {
+        room: { ...s.room },
+        players: s.players.map(p => ({ id: p.id, name: p.name, isReady: p.isReady, connected: p.connected, handCount: p === me ? s.hand.length : p.handCount, saidUno: p.saidUno })),
+        table: clone(s.table),
+        hand: s.hand.map(card => ({ id: card.id, face: card.face })),
+        items: { ...s.items },
+        results: clone(s.results),
+        nameCursor: s.nameCursor,
+        totals: { ...s.totals },
+        wins: { ...s.wins },
+        seq
+      };
+    }
+
     function subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -423,7 +456,7 @@
       listeners.clear();
     }
 
-    return { getState: view, send, subscribe, simulate, close };
+    return { getState: view, send, subscribe, simulate, snapshot, close };
   }
 
   window.UnoMockServer = Object.freeze({ create });

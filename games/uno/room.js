@@ -1380,8 +1380,13 @@
     ui = createUiState();
     onLeave = options.onLeave;
     // 之後接伺服器：把這行換成真正的連線物件（方法相同）
-    transport = options.transport || window.UnoMockServer.create({ room, isHost: Boolean(options.isHost), playerName: options.playerName });
-    unsubscribe = transport.subscribe(receive);
+    transport = options.transport || window.UnoMockServer.create({ room, isHost: Boolean(options.isHost), playerName: options.playerName, resume: options.resume });
+    const unsubscribeReceive = transport.subscribe(receive);
+    // 雲端存檔：每次牌桌有變化就把快照交給大廳（只有支援 snapshot 的 transport 才會觸發）
+    const unsubscribeSave = typeof options.onSnapshot === "function" && typeof transport.snapshot === "function"
+      ? transport.subscribe(() => options.onSnapshot(transport.snapshot()))
+      : null;
+    unsubscribe = () => { unsubscribeReceive(); if (unsubscribeSave) unsubscribeSave(); };
     inbox = Promise.resolve();
 
     screen.hidden = false;
