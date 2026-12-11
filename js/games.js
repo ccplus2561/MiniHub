@@ -92,5 +92,12 @@ window.GAMES = [
     desc: "多人一起玩的賓果（需登入）：選身份、建立或加入房間。\n規則：主持人建立房間並抽號，玩家用電子卡對號，連成線即 BINGO；旁觀者可看大螢幕，也可單機玩電子卡。\n操作：滑鼠／觸控點擊；大廳可用鍵盤 1–3 選身份。",
     how: "", featured: false, music: false,
     tags: { single: false, multi: true, desktop: true, kbd: false, mobileP: true, touch: true, score: false, cloud: true }
+  },
+  {
+    id: "uno", title: "UNO Party", category: "紙牌", emoji: "🃏", icon: "icons/uno.svg",
+    colors: ["#d7263d", "#3a0a14"], path: "games/uno/index.html",
+    desc: "和朋友一起玩的 UNO 多人派對！\n規則：2–10 位玩家同場，先出完手牌者獲勝；有跳過、迴轉、+2、萬用牌與特殊道具，可建立公開或私人房間。\n操作：滑鼠／觸控點擊選牌與出牌；可用房間代碼加入好友的房間。",
+    how: "", featured: false, music: false,
+    tags: { single: false, multi: true, desktop: true, kbd: false, mobileP: true, touch: true, score: false, cloud: false }
   }
 ];
