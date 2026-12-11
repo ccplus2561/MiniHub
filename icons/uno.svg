@@ -1,15 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
 <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a1019"/><stop offset="1" stop-color="#14070b"/></linearGradient>
-<radialGradient id="glow"><stop offset="0" stop-color="#ff5a6e" stop-opacity=".5"/><stop offset="1" stop-color="#ff5a6e" stop-opacity="0"/></radialGradient>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b3156"/><stop offset="1" stop-color="#14172a"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".62" r=".5"><stop offset="0" stop-color="#f5a623" stop-opacity=".38"/><stop offset="1" stop-color="#f5a623" stop-opacity="0"/></radialGradient>
 </defs>
-<rect x="10" y="10" width="108" height="108" rx="20" fill="url(#bg)" stroke="#d7263d" stroke-width="6"/>
-<circle cx="64" cy="64" r="46" fill="url(#glow)"/>
-<g stroke="#fff" stroke-width="4">
-<rect x="22" y="36" width="42" height="62" rx="8" fill="#2f80ed" transform="rotate(-18 43 67)"/>
-<rect x="64" y="36" width="42" height="62" rx="8" fill="#f2c94c" transform="rotate(18 85 67)"/>
-<rect x="43" y="28" width="42" height="62" rx="8" fill="#d7263d"/>
+<rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)"/>
+<rect x="6" y="6" width="116" height="116" rx="28" fill="url(#glow)"/>
+<rect x="8" y="8" width="112" height="112" rx="26" fill="none" stroke="#f7f0dc" stroke-opacity=".38" stroke-width="3"/>
+<g stroke="#f7f0dc" stroke-width="3.5" stroke-linejoin="round">
+<rect x="40" y="30" width="48" height="68" rx="8" fill="#1b8594" transform="rotate(-27 64 100)"/>
+<rect x="40" y="30" width="48" height="68" rx="8" fill="#f5a623" transform="rotate(27 64 100)"/>
+<rect x="40" y="30" width="48" height="68" rx="8" fill="#e23e57"/>
 </g>
-<ellipse cx="64" cy="59" rx="13" ry="20" fill="#fff" transform="rotate(30 64 59)"/>
-<text x="64" y="68" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="24" fill="#d7263d">UNO</text>
+<rect x="47" y="37" width="34" height="54" rx="4" fill="none" stroke="#f7f0dc" stroke-opacity=".5" stroke-width="1.6"/>
+<ellipse cx="64" cy="64" rx="12" ry="25" fill="#f7f0dc" transform="rotate(32 64 64)"/>
+<path d="M56.5 52v12a7.5 7.5 0 0 0 15 0V52" fill="none" stroke="#1e2238" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M56.5 52v12a7.5 7.5 0 0 0 15 0V52" fill="none" stroke="#f5a623" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M97 22l2.4 5.6L105 30l-5.6 2.4L97 38l-2.4-5.6L89 30l5.6-2.4z" fill="#f7f0dc"/>
 </svg>

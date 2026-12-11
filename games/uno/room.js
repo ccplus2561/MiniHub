@@ -193,7 +193,7 @@
         <div class="room-code"><span class="room-code-label">房間代碼</span><strong data-room-code></strong><button class="room-copy" type="button" data-room-copy>複製</button></div>
         <div class="room-top-right">
           <span class="room-count-chip" aria-live="polite">♟ <span data-room-count></span></span>
-          <button class="icon-button audio-toggle" type="button" data-room-audio aria-label="音效開關"><span class="audio-icon" aria-hidden="true">♫</span><span class="audio-label audio-label-room">音效開啟</span></button>
+          <button class="icon-button audio-toggle" type="button" data-room-audio aria-label="音效開關"><span class="audio-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="audio-label audio-label-room">音效開啟</span></button>
         </div>
       </header>
 
@@ -217,8 +217,8 @@
           </div>
         </div>
         <div class="table-tools">
-          <button class="tool-btn" type="button" data-tool="emote" aria-expanded="false" aria-label="表情與快速訊息"><span class="tool-icon" aria-hidden="true">😀</span><span class="tool-label">表情</span></button>
-          <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true">🎁</span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
+          <button class="tool-btn" type="button" data-tool="emote" aria-expanded="false" aria-label="表情與快速訊息"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/><path d="M8 14.2c1 1.8 2.4 2.6 4 2.6s3-.8 4-2.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="tool-label">表情</span></button>
+          <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.2" transform="rotate(-14 12 14)" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".65"/><rect x="6.5" y="4" width="11" height="14" rx="2.2" transform="rotate(12 12 11)" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 7.2l1 2.1 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3z" fill="currentColor" transform="rotate(12 12 11)"/></svg></span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
         </div>
         <div class="emote-pop" data-emote-pop hidden>
           <div class="emote-grid" data-emote-grid></div>

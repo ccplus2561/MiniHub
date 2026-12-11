@@ -383,7 +383,7 @@ body.is-in-room .ambient { display: none; }
   color: var(--cream); cursor: pointer; transition: .2s ease;
 }
 .tool-btn:hover, .tool-btn[aria-expanded="true"] { background: rgba(245, 166, 35, .22); border-color: var(--yellow); }
-.tool-icon { font-size: 22px; line-height: 1.1; }
+.tool-icon { font-size: 22px; line-height: 1.1; display: grid; place-items: center; height: 24px; color: var(--yellow); }
 .tool-label { font-size: 11px; font-weight: 800; }
 .tool-badge {
   position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
