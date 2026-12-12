@@ -842,5 +842,23 @@ body.is-in-room .ambient { display: none; }
 }
 
 /* 房主關閉出牌提示時：輪到我可以點任何一張牌（不亮牌、不變暗），是否合法由伺服器判斷 */
-.room-screen[data-phase="playing"] .hand-card:not(:disabled) { cursor: pointer; }
-.room-screen[data-phase="playing"] .hand-card:not(:disabled):hover { --sel: -14px; }
+
+
+/* ================================
+   手牌排序：拖曳與整理按鈕
+   ================================ */
+.hand-card { position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.room-screen[data-phase="playing"] .hand-card:not([aria-disabled="true"]) { cursor: pointer; }
+.room-screen[data-phase="playing"] .hand-card:not([aria-disabled="true"]):hover { --sel: -14px; }
+.room-hand.is-sorting .hand-card { cursor: grabbing; }
+.hand-card.is-dragging {
+  z-index: 20; transition: none !important; cursor: grabbing;
+  transform: translate(var(--drag-x, 0), var(--drag-y, 0)) rotate(0deg) scale(1.08) !important;
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, .5));
+}
+.hand-card.is-drop-before::before, .hand-card.is-drop-after::before {
+  content: ""; position: absolute; top: 6%; bottom: 6%; width: 5px; border-radius: 5px; background: var(--yellow); box-shadow: 0 0 10px rgba(245, 166, 35, .9); z-index: 10;
+}
+.hand-card.is-drop-before::before { left: -4px; }
+.hand-card.is-drop-after::before { right: -4px; }
+.room-action.is-sort { min-width: 72px; background: rgba(247, 240, 220, .1); }

@@ -95,6 +95,10 @@
       timerKey: "",
       resultsKey: "",
       justJoined: new Set(),
+      handOrder: [],        // 我自己的手牌排列（只存在這台裝置，不用同步給別人）
+      handRound: 0,
+      sortMode: "number",   // 下一次按「整理」要用的方式：color = 依顏色、number = 依數字
+      suppressClickAt: 0,
       bubbles: {}           // playerId → { text, timer }
     };
   }
@@ -294,6 +298,7 @@
             <div class="timer-track" aria-hidden="true"><i class="timer-fill" data-room-timer-fill></i></div>
           </div>
           <div class="game-buttons">
+            <button class="room-action is-sort" type="button" data-game-action="sort" title="自動整理手牌">整理</button>
             <button class="room-action" type="button" data-game-action="draw">抽牌</button>
             <button class="room-action is-play" type="button" data-game-action="play">出牌</button>
             <button class="room-action is-uno" type="button" data-game-action="uno">UNO!</button>
@@ -618,7 +623,7 @@
     const hand = screen.querySelector("[data-room-hand]");
     hand.textContent = "";
     const game = inGame();
-    const cards = state.hand;
+    const cards = orderedHand();
     const mid = (cards.length - 1) / 2;
     const rotStep = Math.min(5, 36 / Math.max(1, cards.length - 1));
     const liftStep = 2 * Math.min(1, 7 / Math.max(1, cards.length));
@@ -629,7 +634,8 @@
       const button = el("button", "hand-card");
       button.type = "button";
       button.dataset.cardId = card.id;
-      button.disabled = !playable;
+      button.setAttribute("aria-disabled", String(!playable));   // 不用 disabled：不能出的牌也要能拖曳排序
+      if (!playable) button.tabIndex = -1;
       button.setAttribute("aria-label", cardLabel(card.face));
       const hintOn = Boolean(state.room.opts && state.room.opts.hint);   // 房主關閉提示時，不亮牌也不變暗
       button.classList.toggle("is-playable", playable && hintOn);
@@ -645,6 +651,111 @@
       hand.appendChild(button);
     });
     layoutHand();
+    paintDrag();
+  }
+
+  // ---------- 手牌排序：自動整理 + 拖曳 ----------
+  const COLOR_ORDER = { red: 0, blue: 1, yellow: 2, green: 3 };
+  const SYMBOL_ORDER = { skip: 10, reverse: 11, plus2: 12, wild: 20, wild_draw4: 21 };
+  function cardRank(face) {
+    const symbol = P.cardSymbol(face);
+    const value = symbol.startsWith("num") ? Number(symbol.slice(3)) : (SYMBOL_ORDER[symbol] ?? 30);
+    const color = COLOR_ORDER[P.cardColor(face)] ?? 4;
+    return { value, color };
+  }
+  function orderedHand() {
+    if (ui.handRound !== state.room.round || !inGame()) { ui.handRound = state.room.round; ui.handOrder = []; }
+    const byId = new Map(state.hand.map(card => [card.id, card]));
+    const kept = ui.handOrder.filter(id => byId.has(id));
+    const known = new Set(kept);
+    ui.handOrder = [...kept, ...state.hand.filter(card => !known.has(card.id)).map(card => card.id)];   // 新抽到的牌排在最右邊
+    return ui.handOrder.map(id => byId.get(id));
+  }
+  // 整理：每按一次在「依顏色」與「依數字」之間切換
+  function sortHand() {
+    const mode = ui.sortMode === "color" ? "color" : "number";
+    const sorted = [...state.hand].sort((a, b) => {
+      const x = cardRank(a.face), y = cardRank(b.face);
+      return mode === "color" ? (x.color - y.color || x.value - y.value) : (x.value - y.value || x.color - y.color);
+    });
+    ui.handOrder = sorted.map(card => card.id);
+    ui.sortMode = mode === "color" ? "number" : "color";
+    sound.tap();
+    renderHand();
+    showNotice(mode === "color" ? "已依顏色整理手牌" : "已依數字整理手牌");
+  }
+
+  let handDrag = null;   // { id, pid, startX, startY, dx, dy, active, touch, timer, target }
+  function paintDrag() {
+    if (!handDrag || !handDrag.active) return;
+    const button = handButton(handDrag.id);
+    if (!button) return;
+    button.classList.add("is-dragging");
+    button.style.setProperty("--drag-x", `${handDrag.dx}px`);
+    button.style.setProperty("--drag-y", `${handDrag.dy}px`);
+    screen.querySelectorAll(".hand-card.is-drop-before, .hand-card.is-drop-after").forEach(node => node.classList.remove("is-drop-before", "is-drop-after"));
+    const others = Array.from(screen.querySelectorAll(".hand-card")).filter(node => node !== button);
+    if (!others.length) return;
+    const index = handDrag.target;
+    if (index < others.length) others[index].classList.add("is-drop-before"); else others[others.length - 1].classList.add("is-drop-after");
+  }
+  function endDrag(commit) {
+    const drag = handDrag;
+    handDrag = null;
+    if (!drag) return;
+    window.clearTimeout(drag.timer);
+    const hand = screen.querySelector("[data-room-hand]");
+    hand.classList.remove("is-sorting");
+    try { hand.releasePointerCapture(drag.pid); } catch (e) { /* 忽略 */ }
+    if (!drag.active) return;
+    ui.suppressClickAt = Date.now();   // 拖完放開時瀏覽器會補一個 click，要忽略
+    if (commit) {
+      const order = ui.handOrder.filter(id => id !== drag.id);
+      order.splice(drag.target, 0, drag.id);
+      ui.handOrder = order;
+    }
+    renderHand();
+  }
+  function bindHandDrag() {
+    const hand = screen.querySelector("[data-room-hand]");
+    const LONG_PRESS = 260, MOVE_MIN = 6;
+    const begin = () => {
+      if (!handDrag || handDrag.active) return;
+      handDrag.active = true;
+      handDrag.target = Math.max(0, ui.handOrder.indexOf(handDrag.id));
+      hand.classList.add("is-sorting");
+      try { hand.setPointerCapture(handDrag.pid); } catch (e) { /* 忽略 */ }
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) { /* 忽略 */ }
+      paintDrag();
+    };
+    hand.addEventListener("pointerdown", event => {
+      if ((event.pointerType === "mouse" && event.button !== 0) || !inGame() || ui.busy || ui.dealing) return;
+      const card = event.target.closest(".hand-card");
+      if (!card) return;
+      handDrag = { id: card.dataset.cardId, pid: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, active: false, touch: event.pointerType !== "mouse", timer: 0, target: 0 };
+      // 手指：長按才開始拖（短按 = 選牌、橫向滑動 = 捲動手牌）
+      if (handDrag.touch) handDrag.timer = window.setTimeout(begin, LONG_PRESS);
+    });
+    hand.addEventListener("pointermove", event => {
+      if (!handDrag || event.pointerId !== handDrag.pid) return;
+      const dx = event.clientX - handDrag.startX, dy = event.clientY - handDrag.startY;
+      if (!handDrag.active) {
+        if (handDrag.touch) { if (Math.hypot(dx, dy) > 10) { window.clearTimeout(handDrag.timer); handDrag = null; } return; }
+        if (Math.hypot(dx, dy) < MOVE_MIN) return;
+        begin();
+      }
+      handDrag.dx = dx;
+      handDrag.dy = Math.max(-28, Math.min(0, dy));
+      const dragged = handButton(handDrag.id);
+      const others = Array.from(screen.querySelectorAll(".hand-card")).filter(node => node !== dragged);
+      handDrag.target = others.filter(node => { const r = node.getBoundingClientRect(); return r.left + r.width / 2 < event.clientX; }).length;
+      paintDrag();
+    });
+    hand.addEventListener("pointerup", event => { if (handDrag && event.pointerId === handDrag.pid) endDrag(true); });
+    hand.addEventListener("pointercancel", event => { if (handDrag && event.pointerId === handDrag.pid) endDrag(false); });
+    // 長按拖曳時不要讓頁面捲動或跳出選單
+    hand.addEventListener("touchmove", event => { if (handDrag && handDrag.active) event.preventDefault(); }, { passive: false });
+    hand.addEventListener("contextmenu", event => { if (handDrag) event.preventDefault(); });
   }
 
   function layoutHand() {
@@ -1008,12 +1119,15 @@
       if (isHost()) dispatch({ type: A.START });
       else dispatch({ type: A.READY, ready: !(getMe() && getMe().isReady) });
     } else if (hit(".hand-card")) {
+      if (Date.now() - ui.suppressClickAt < 350) return;
       if (isPlaying()) dispatch({ type: UI.SELECT_CARD, cardId: hit(".hand-card").dataset.cardId });
     } else if (hit("[data-game-action]")) {
       const button = hit("[data-game-action]");
       if (button.disabled) return;
       const kind = button.dataset.gameAction;
-      if (kind === "play") {
+      if (kind === "sort") {
+        sortHand();
+      } else if (kind === "play") {
         const card = state.hand.find(entry => entry.id === ui.selectedId);
         if (!card) return;
         if (card.face.startsWith("wild")) dispatch({ type: UI.CHOOSE_COLOR, cardId: card.id });
@@ -1578,8 +1692,10 @@
         compactHandQuery.addEventListener("change", () => { if (state && ui) renderHand(); });
       }
       buildEmotePop();
+      bindHandDrag();
     }
 
+    handDrag = null;
     ui = createUiState();
     onLeave = options.onLeave;
     // 伺服器連線物件（net-server.js 的 UnoNet.connect 建立）
