@@ -57,6 +57,29 @@
   const SEAT_COUNT = 10;   // 等待中固定 10 個座位（含房主）
   const SWAP_WAIT_MS = 20000;   // 換座位請求等多久沒回應就自動取消
 
+  // 視角：side = 側面（橢圓桌，對手在上方）、god = 上帝視角（正圓桌，所有人繞桌一圈）
+  let viewMode = (() => { try { return localStorage.getItem("uno-view") === "god" ? "god" : "side"; } catch (e) { return "side"; } })();
+  function seatPos(angleDeg) {
+    const rad = angleDeg * Math.PI / 180;
+    return viewMode === "god"
+      ? { left: `${50 + 41 * Math.cos(rad)}%`, top: `${50 + 41 * Math.sin(rad)}%` }
+      : { left: `${50 + 44 * Math.cos(rad)}%`, top: `${49 + 34 * Math.sin(rad)}%` };
+  }
+  function toggleView() {
+    viewMode = viewMode === "god" ? "side" : "god";
+    try { localStorage.setItem("uno-view", viewMode); } catch (e) { /* 忽略 */ }
+    applyView();
+    renderSeats();
+  }
+  function applyView() {
+    screen.dataset.view = viewMode;
+    const btn = screen.querySelector('[data-tool="view"]');
+    if (!btn) return;
+    btn.querySelector(".tool-label").textContent = viewMode === "god" ? "側面" : "上帝";
+    btn.querySelector(".tool-icon").textContent = viewMode === "god" ? "▱" : "◎";
+    btn.setAttribute("aria-label", viewMode === "god" ? "切換成側面視角" : "切換成上帝視角");
+  }
+
   function createUiState() {
     return {
       swapShownKey: "",     // 已經跳出過的換座位請求（避免重複跳）
@@ -248,6 +271,7 @@
         </div>
         <div class="swap-pending" data-swap-pending hidden role="status"><span data-swap-pending-text></span><button type="button" data-swap-cancel>取消</button></div>
         <div class="table-tools">
+          <button class="tool-btn" type="button" data-tool="view" aria-label="切換成上帝視角"><span class="tool-icon" aria-hidden="true">◎</span><span class="tool-label">上帝</span></button>
           <button class="tool-btn" type="button" data-tool="settings" aria-label="遊戲設定" hidden><span class="tool-icon" aria-hidden="true">⚙</span><span class="tool-label">設定</span></button>
           <button class="tool-btn" type="button" data-tool="emote" aria-expanded="false" aria-label="表情與快速訊息"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/><path d="M8 14.2c1 1.8 2.4 2.6 4 2.6s3-.8 4-2.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="tool-label">表情</span></button>
           <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.2" transform="rotate(-14 12 14)" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".65"/><rect x="6.5" y="4" width="11" height="14" rx="2.2" transform="rotate(12 12 11)" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 7.2l1 2.1 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3z" fill="currentColor" transform="rotate(12 12 11)"/></svg></span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
@@ -291,6 +315,7 @@
     state = next;
     if (!state.hand.some(card => card.id === ui.selectedId && card.playable)) ui.selectedId = null;
     screen.dataset.phase = inGame() ? "playing" : "waiting";
+    applyView();
     renderHeader();
     renderSeats();
     paintFirst();
@@ -378,9 +403,9 @@
         seat.setAttribute("role", "button");
         seat.tabIndex = 0;
         seat.setAttribute("aria-label", player ? `${player.name}：換座位` : "移到這個空位");
-        const rad = (90 + 360 / SEAT_COUNT * step) * Math.PI / 180;
-        seat.style.left = `${50 + 44 * Math.cos(rad)}%`;
-        seat.style.top = `${49 + 34 * Math.sin(rad)}%`;
+        const pos = seatPos(90 + 360 / SEAT_COUNT * step);
+        seat.style.left = pos.left;
+        seat.style.top = pos.top;
         table.appendChild(seat);
       }
       table.appendChild(createSeat(me, 0, "seat-me-slot", { seatNo: mySeat }));
@@ -396,10 +421,11 @@
     for (let i = 0; i < others.length; i += 1) {
       const player = others[i];
       const seat = createSeat(player, i + 1, "", { showCount: true, isTurn: player.id === turnId });
-      const angle = slots === 1 ? 270 : 190 + i * (160 / (slots - 1));
-      const rad = angle * Math.PI / 180;
-      seat.style.left = `${50 + 44 * Math.cos(rad)}%`;
-      seat.style.top = `${49 + 34 * Math.sin(rad)}%`;
+      // 側面：對手沿上半圈均分；上帝：包含自己，所有人沿整圈均分（自己在最下方）
+      const angle = viewMode === "god" ? 90 + 360 * (i + 1) / (others.length + 1) : (slots === 1 ? 270 : 190 + i * (160 / (slots - 1)));
+      const pos = seatPos(angle);
+      seat.style.left = pos.left;
+      seat.style.top = pos.top;
       table.appendChild(seat);
     }
     table.appendChild(createSeat(getMe(), 0, "seat-me-slot", { isTurn: turnId === state.meId }));
@@ -996,6 +1022,8 @@
       } else if (kind === "uno") {
         dispatch({ type: A.UNO });
       }
+    } else if (hit('[data-tool="view"]')) {
+      toggleView();
     } else if (hit('[data-tool="settings"]')) {
       sound.tap();
       openSettings();
