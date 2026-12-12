@@ -239,6 +239,10 @@
                 <button class="invite-btn" type="button" data-room-copy>複製代碼</button>
                 <button class="invite-btn is-share" type="button" data-room-share>分享連結</button>
               </div>
+              <div class="waiting-actions" data-room-waiting>
+                <button class="room-action is-start" type="button" data-room-start></button>
+                <p class="start-hint" data-room-start-hint></p>
+              </div>
             </div>
           </div>
         </div>
@@ -255,15 +259,10 @@
       </div>
 
       <div class="room-hand" aria-label="你的手牌">
-        <div class="hand-caption">遊戲開始後會在這裡發牌</div>
         <div class="hand-fan" data-room-hand></div>
       </div>
 
       <footer class="room-actions">
-        <div class="waiting-actions" data-room-waiting>
-          <button class="room-action is-start" type="button" data-room-start></button>
-          <p class="start-hint" data-room-start-hint></p>
-        </div>
         <div class="game-actions" data-room-game hidden>
           <div class="turn-timer" data-room-timer>
             <span class="turn-label" data-room-turn-label></span>
@@ -524,7 +523,10 @@
     const myTurn = isMyTurn();
     const label = screen.querySelector("[data-room-turn-label]");
     if (isPlaying()) {
-      label.textContent = myTurn ? "輪到你出牌！選一張發亮的牌" : `等待 ${nameOf(state.table.turnPlayerId)} 出牌…`;
+      const base = myTurn ? "輪到你出牌！選一張發亮的牌" : `等待 ${nameOf(state.table.turnPlayerId)} 出牌…`;
+      const info = [state.table.direction === 1 ? "順時針" : "逆時針", `顏色：${COLOR_LABELS[state.table.currentColor]}`, `牌堆 ${state.table.drawPileCount} 張`];
+      if (state.table.pending) info.push(`累積 +${state.table.pending}`);
+      label.textContent = `${base} ・ ${info.join(" ・ ")}`;
       restartTimer(`${state.table.turnPlayerId}:${state.table.turnStartedAt}`);
     } else {
       label.textContent = "等待結算…";

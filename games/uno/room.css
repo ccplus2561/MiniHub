@@ -786,3 +786,35 @@ body.is-in-room .ambient { display: none; }
 .first-seat[aria-pressed="true"] { border-color: var(--yellow); background: rgba(245, 166, 35, .2); }
 .setting-hint { margin: 0; color: var(--muted); font-size: 14px; }
 @media (max-width: 720px) { .first-seats { grid-template-columns: repeat(5, 1fr); gap: 6px; } .first-seat small { font-size: 11px; } }
+
+
+/* ================================
+   版面調整：大廳桌面放大、不要底部列；開局後桌上只剩牌，牌的大小固定
+   ================================ */
+/* 牌的大小固定（桌子縮放時不跟著變，開始遊戲前後也一樣） */
+.room-screen { --pile-w: 88px; }
+@media (max-width: 980px) { .room-screen { --pile-w: 76px; } }
+@media (max-width: 720px) { .room-screen { --pile-w: 56px; } }
+@media (max-height: 560px) and (orientation: landscape) { .room-screen { --pile-w: 48px; } }
+.room-screen .pile-slot { width: var(--pile-w); }
+.room-screen .pile-row { transform: none; margin: 0; }
+
+/* 桌面放大 */
+.room-table { width: min(100%, 1500px); max-height: none; }
+.room-table-wrap { padding: 8px clamp(8px, 2vw, 28px); }
+
+/* 等待中：不要手牌區與底部列，開始 / 準備按鈕改放在桌子中間 */
+.room-screen[data-phase="waiting"] .room-hand,
+.room-screen[data-phase="waiting"] .room-actions { display: none; }
+.room-screen[data-phase="waiting"] .table-center { top: 47%; gap: 14px; }
+.room-screen[data-phase="waiting"] .invite-card { gap: 12px; }
+.invite-card .waiting-actions { margin-top: 2px; }
+.invite-card .room-action.is-start { min-width: min(300px, 80vw); }
+
+/* 遊戲中：桌上只留牌堆與棄牌堆，其他資訊移到底部的提示文字 */
+.room-screen[data-phase="playing"] .direction-ring,
+.room-screen[data-phase="playing"] .color-chip,
+.room-screen[data-phase="playing"] .pile > span:not(.pile-slot),
+.room-screen[data-phase="playing"] .invite-card { display: none; }
+.room-screen[data-phase="playing"] .pile-row { gap: calc(var(--pile-w) * .5); }
+.room-screen[data-phase="playing"] .table-center { top: 49%; }
