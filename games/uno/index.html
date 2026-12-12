@@ -164,6 +164,18 @@
         <button class="button button-primary join-submit" type="submit"><span>確認加入</span><span class="button-arrow">↗</span></button>
       </form>
     </section>
+    <section class="modal-card password-modal-card resume-card" id="role-modal" role="dialog" aria-modal="true" aria-labelledby="role-modal-title" hidden>
+      <button class="modal-close" type="button" data-close-modal aria-label="關閉視窗"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      <div class="resume-icon" aria-hidden="true">🎴</div>
+      <h2 id="role-modal-title">要用什麼身分進入？</h2>
+      <p class="modal-intro" id="role-modal-intro">選擇你要參加遊戲，還是在旁邊觀摩。</p>
+      <div class="resume-actions">
+        <button class="button button-primary" type="button" data-role-pick="play" id="role-play"><span>我是玩家</span><span class="button-arrow">↗</span></button>
+        <button class="resume-leave" type="button" data-role-pick="spectate">👀 觀摩遊戲</button>
+        <p class="resume-note" id="role-note">觀摩者看得到牌桌，但看不到任何人的手牌，也不能出牌。</p>
+      </div>
+    </section>
+
     <section class="modal-card password-modal-card resume-card" id="resume-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" hidden>
       <button class="modal-close" type="button" data-close-modal aria-label="關閉視窗"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       <div class="resume-icon" aria-hidden="true">🃏</div>

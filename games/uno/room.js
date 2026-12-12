@@ -207,7 +207,8 @@
   }
 
   const playerById = id => state.players.find(player => player.id === id) || null;
-  const getMe = () => playerById(state.meId);
+  const isSpectator = () => Boolean(state.spectator);
+  const getMe = () => (isSpectator() ? null : playerById(state.meId));
   const isHost = () => state.room.starterId === state.meId;   // 能開始遊戲的人
   const isOwner = () => state.room.hostId === state.meId;    // 建立房間的房主
   const inGame = () => state.room.phase !== "waiting";
@@ -215,7 +216,9 @@
   const isMyTurn = () => isPlaying() && state.table.turnPlayerId === state.meId;
   const nameOf = id => {
     const player = playerById(id);
-    return player ? player.name : "";
+    if (player) return player.name;
+    const watcher = (state.spectators || []).find(entry => entry.id === id);
+    return watcher ? watcher.name : "";
   };
   const displayName = id => (id === state.meId ? "你" : nameOf(id) || "玩家");
 
@@ -225,6 +228,7 @@
   // 其他玩家，從自己的下一位開始依座位順序排
   function getOthers() {
     const index = state.players.findIndex(player => player.id === state.meId);
+    if (index < 0) return [...state.players];   // 觀摩者：所有玩家都是「別人」
     return [...state.players.slice(index + 1), ...state.players.slice(0, index)];
   }
 
@@ -300,10 +304,10 @@
           <div class="emote-grid" data-emote-grid></div>
           <div class="quick-list" data-quick-list></div>
           <div class="chat-log" data-chat-log aria-live="polite"></div>
-          <form class="chat-form" data-chat-form autocomplete="off">
-            <input class="chat-input" data-chat-input type="text" maxlength="60" placeholder="輸入訊息，按 Enter 送出" aria-label="聊天訊息">
-            <button class="chat-send" type="submit">送出</button>
-          </form>
+          <div class="chat-form" data-chat-form>
+            <input class="chat-input" data-chat-input type="text" maxlength="60" placeholder="輸入訊息，按 Enter 送出" aria-label="聊天訊息" autocomplete="off">
+            <button class="chat-send" type="button" data-chat-send>送出</button>
+          </div>
         </div>
       </div>
 
@@ -330,7 +334,8 @@
       </footer>
 
       <div class="turn-banner" data-turn-banner aria-hidden="true" hidden><span>輪到你了！</span></div>
-      <div class="pause-flag" data-pause-flag hidden role="status">⏸ 遊戲暫停中，等房主按「繼續」</div>
+      <div class="spectator-flag" data-spectator-flag hidden>👀 觀摩中</div>
+      <div class="pause-flag" data-pause-flag hidden role="status"><span data-pause-text>⏸ 遊戲暫停中，等房主按「繼續」</span></div>
       <div class="myturn-flag" data-myturn-flag hidden aria-live="polite">👉 輪到你出牌了！</div>
       <div class="sort-pop" data-sort-pop hidden role="menu" aria-label="整理手牌">
         <button type="button" role="menuitem" data-sort="color">依顏色</button>
@@ -353,6 +358,8 @@
     state = next;
     if (!state.hand.some(card => card.id === ui.selectedId && card.playable)) ui.selectedId = null;
     screen.dataset.phase = inGame() ? "playing" : "waiting";
+    screen.dataset.spectator = isSpectator() ? "1" : "0";
+    screen.querySelector("[data-spectator-flag]").hidden = !isSpectator();
     applyView();
     renderHeader();
     renderSeats();
@@ -378,7 +385,7 @@
     screen.querySelector("[data-room-code]").textContent = room.code;
     screen.querySelector("[data-room-code-center]").textContent = room.code;
     screen.querySelector("[data-room-host]").textContent = `房主：${room.hostName}`;
-    screen.querySelector("[data-room-count]").textContent = String(state.players.length);
+    screen.querySelector("[data-room-count]").textContent = String(state.players.length) + ((state.spectators || []).length ? ` ・ 👀 ${state.spectators.length}` : "");
   }
 
   function createSeat(player, colorIndex, extraClass, meta = {}) {
@@ -434,6 +441,19 @@
       const me = getMe();
       const mySeat = me ? seatNo(me) : 0;
       const bySeat = new Map(state.players.map(player => [seatNo(player), player]));
+      if (isSpectator()) {   // 觀摩者：10 個座位繞一圈，不能換座位
+        for (let index = 0; index < SEAT_COUNT; index += 1) {
+          const player = bySeat.get(index) || null;
+          const seat = createSeat(player, index, "", { seatNo: index });
+          const pos = seatPos(90 + 360 / SEAT_COUNT * index);
+          seat.style.left = pos.left;
+          seat.style.top = pos.top;
+          table.appendChild(seat);
+        }
+        table.dataset.seats = "ring";
+        ui.justJoined.clear();
+        return;
+      }
       for (let step = 1; step < SEAT_COUNT; step += 1) {
         const index = (mySeat + step) % SEAT_COUNT;
         const player = bySeat.get(index) || null;
@@ -467,7 +487,7 @@
       seat.style.top = pos.top;
       table.appendChild(seat);
     }
-    table.appendChild(createSeat(getMe(), 0, "seat-me-slot", { isTurn: turnId === state.meId }));
+    if (!isSpectator()) table.appendChild(createSeat(getMe(), 0, "seat-me-slot", { isTurn: turnId === state.meId }));
     ui.justJoined.clear();
   }
 
@@ -586,7 +606,16 @@
     screen.querySelector('[data-tool="end"]').hidden = !(isHost() && (isPlaying() || state.room.phase === "roundEnd"));
     screen.querySelector("[data-pause-icon]").textContent = paused ? "▶" : "⏸";
     screen.querySelector("[data-pause-label]").textContent = paused ? "繼續" : "暫停";
-    screen.querySelector("[data-pause-flag]").hidden = !paused;
+    const pauseFlag = screen.querySelector("[data-pause-flag]");
+    pauseFlag.hidden = !paused;
+    screen.querySelector("[data-pause-text]").textContent = state.room.autoPaused ? "⏸ 所有玩家都離線了，遊戲已自動暫停" : "⏸ 遊戲暫停中，等房主按「繼續」";
+    pauseFlag.querySelectorAll("button").forEach(node => node.remove());
+    if (paused && state.room.autoPaused && !isHost() && !isSpectator()) {
+      const resume = el("button", "judge-btn is-retract", "繼續遊戲");
+      resume.type = "button";
+      resume.dataset.pauseResume = "";
+      pauseFlag.appendChild(resume);
+    }
     screen.dataset.paused = paused ? "1" : "0";
 
     if (!game) {
@@ -657,6 +686,14 @@
     const guests = state.players.filter(player => player.id !== state.room.starterId);
     const readyCount = guests.filter(player => player.isReady).length;
 
+    if (isSpectator()) {
+      const full = count >= state.room.maxPlayers;
+      button.textContent = "加入成玩家";
+      button.disabled = full;
+      button.classList.toggle("is-ready", !full);
+      hint.textContent = full ? "座位已滿，目前只能觀摩" : "你正在觀摩，按下按鈕可以加入成玩家";
+      return;
+    }
     if (isHost()) {
       const enough = count >= MIN_PLAYERS_TO_START;
       button.textContent = "開始遊戲";
@@ -1152,6 +1189,9 @@
       return;
     }
 
+    // 觀摩者只能聊天、離開、加入成玩家
+    if (isSpectator() && ![A.CHAT, A.LEAVE, A.SIT].includes(type)) return;
+
     // 開始新的一局（開局／下一回合／再來一局）前，先向大廳確認（未登入時會詢問同意條款）；回傳 false 就不開始
     if (type === A.START || type === A.NEXT_ROUND || type === A.RESTART) {
       if (ui.asking) return;
@@ -1236,13 +1276,19 @@
       shareLink(hit("[data-room-share]"));
     } else if (hit("[data-room-start]")) {
       if (hit("[data-room-start]").disabled) return;
-      if (isHost()) dispatch({ type: A.START });
+      if (isSpectator()) dispatch({ type: A.SIT });
+      else if (isHost()) dispatch({ type: A.START });
       else dispatch({ type: A.READY, ready: !(getMe() && getMe().isReady) });
     } else if (hit(".hand-card")) {
       if (Date.now() - ui.suppressClickAt < 350) return;
       if (isPlaying()) dispatch({ type: UI.SELECT_CARD, cardId: hit(".hand-card").dataset.cardId });
+    } else if (hit("[data-chat-send]")) {
+      submitChat();
+    } else if (hit("[data-pause-resume]")) {
+      dispatch({ type: A.PAUSE, pause: false });
     } else if (hit("[data-draw-pile]")) {
       if (!isPlaying()) return;
+      if (isSpectator()) { sound.error(); showNotice("你是觀摩者，不能操作"); return; }
       if (!isMyTurn()) { sound.error(); showNotice("還沒輪到你"); return; }
       dispatch({ type: A.DRAW });
     } else if (hit("[data-judge-action]")) {
@@ -1720,11 +1766,9 @@
     log.hidden = !ui.chatLog.length;
     log.scrollTop = log.scrollHeight;
   }
-  function submitChat(event) {
-    const form = event.target.closest && event.target.closest("[data-chat-form]");
-    if (!form) return;
-    event.preventDefault();
-    const input = form.querySelector("[data-chat-input]");
+  // 大廳的遊戲 iframe 沒開 allow-forms，所以不用 <form>，改成按鈕 click 與 Enter 鍵
+  function submitChat() {
+    const input = screen.querySelector("[data-chat-input]");
     const text = input.value.trim();
     if (!text) return;
     input.value = "";
@@ -1751,7 +1795,7 @@
   // 4. 離開確認
   function requestLeave() {
     const others = getOthers();
-    if (!others.length && !inGame()) {
+    if (isSpectator() || (!others.length && !inGame())) {
       dispatch({ type: A.LEAVE });
       return;
     }
@@ -1919,7 +1963,9 @@
       screen = buildScreen();
       document.body.appendChild(screen);
       screen.addEventListener("click", handleClick);
-      screen.addEventListener("submit", submitChat);
+      screen.addEventListener("keydown", event => {
+        if (event.key === "Enter" && event.target.matches && event.target.matches("[data-chat-input]")) { event.preventDefault(); submitChat(); }
+      });
       window.addEventListener("resize", layoutHand);
       if (typeof compactHandQuery.addEventListener === "function") {
         compactHandQuery.addEventListener("change", () => { if (state && ui) renderHand(); });

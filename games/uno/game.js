@@ -63,6 +63,10 @@
     createCardPreviewImage: $("create-room-card-image"),
     passwordModal: $("password-modal"),
     resumeModal: $("resume-modal"),
+    roleModal: $("role-modal"),
+    rolePlay: $("role-play"),
+    roleNote: $("role-note"),
+    roleIntro: $("role-modal-intro"),
     resumeIntro: $("resume-modal-intro"),
     resumeName: $("resume-room-name"),
     resumePhase: $("resume-phase"),
@@ -88,6 +92,7 @@
     currentView: "home",
     activeModal: null,
     pendingRoomCode: null,
+    pendingRole: null,
     pendingCard: null,
     playerName: DEFAULT_PLAYER_NAME,
     sfxEnabled: true,
@@ -530,7 +535,7 @@
     return state.rooms.find(room => room.code === code) || null;
   }
 
-  async function joinRoom(code, enteredPassword) {
+  async function joinRoom(code, enteredPassword, role) {
     if (state.isPaused || state.busy) {
       return;
     }
@@ -571,13 +576,29 @@
         return;
       }
 
-      if (!room.mine && room.players >= room.maxPlayers) {
+      const chosenRole = role || state.pendingRole || null;
+      const canPlay = room.players < room.maxPlayers && room.phase === "waiting";
+
+      // 還不是這個房間的人：先選「我是玩家」或「觀摩遊戲」
+      if (!room.mine && !chosenRole) {
+        openModal("role", room.code);
+        dom.rolePlay.disabled = !canPlay;
+        dom.roleNote.textContent = canPlay
+          ? "觀摩者看得到牌桌，但看不到任何人的手牌，也不能出牌。"
+          : (room.players >= room.maxPlayers ? "座位已滿，目前只能觀摩。" : "遊戲已經開始，只能觀摩；下一局開始前可以在等待室加入成玩家。");
+        return;
+      }
+
+      const asSpectator = chosenRole === "spectate";
+      state.pendingRole = chosenRole;
+
+      if (!room.mine && !asSpectator && room.players >= room.maxPlayers) {
         showToast(NET_ERRORS.full, "error");
         sound.error();
         return;
       }
 
-      if (!room.mine && room.phase !== "waiting") {
+      if (!room.mine && !asSpectator && room.phase !== "waiting") {
         showToast(NET_ERRORS.started, "error");
         sound.error();
         return;
@@ -589,7 +610,7 @@
         return;
       }
 
-      const result = await NET.joinRoom(room.code, enteredPassword === undefined ? "" : String(enteredPassword).trim());
+      const result = await NET.joinRoom(room.code, enteredPassword === undefined ? "" : String(enteredPassword).trim(), asSpectator ? "spectate" : "play");
 
       if (!result.ok) {
         if (result.error === "pass") {
@@ -607,6 +628,7 @@
       await enterRoom(result.room);
     } finally {
       state.busy = false;
+      if (state.activeModal !== "password") state.pendingRole = null;
     }
   }
 
@@ -621,6 +643,7 @@
     dom.joinModal.hidden = modalName !== "join";
     dom.passwordModal.hidden = modalName !== "password";
     dom.resumeModal.hidden = modalName !== "resume";
+    dom.roleModal.hidden = modalName !== "role";
 
     if (modalName === "create") {
       dom.createRoomName.value = "";
@@ -653,11 +676,13 @@
     state.activeModal = null;
     state.pendingRoomCode = null;
     state.pendingCard = null;
+    state.pendingRole = null;
     dom.modalBackdrop.hidden = true;
     dom.createModal.hidden = true;
     dom.joinModal.hidden = true;
     dom.passwordModal.hidden = true;
     dom.resumeModal.hidden = true;
+    dom.roleModal.hidden = true;
 
     if (playSound) {
       sound.close();
@@ -712,7 +737,7 @@
     const nameLine = makeElement("div", "room-name-line");
     const name = makeElement("strong", "room-name", room.name);
     const badge = makeElement("span", `room-badge ${visibility.badgeClass}`, visibility.label);
-    const button = makeElement("button", "room-join-button", room.mine ? "回到房間" : room.phase !== "waiting" ? "遊戲中" : room.owner ? "進入房間" : "加入房間");
+    const button = makeElement("button", "room-join-button", room.mine ? "回到房間" : (room.phase !== "waiting" || room.players >= room.maxPlayers) ? "觀摩" : room.owner ? "進入房間" : "加入房間");
 
     const art = createRoomArt(room, theme);
 
@@ -723,7 +748,6 @@
     info.append(nameLine, createRoomMeta(room));
     button.type = "button";
     button.dataset.joinCode = room.code;
-    button.disabled = !room.mine && (room.players >= room.maxPlayers || room.phase !== "waiting");
     button.setAttribute("aria-label", `加入房間 ${room.name}`);
 
     card.append(art, info, button);
@@ -932,6 +956,15 @@
     }
 
     if (handleRoomJoinClick(event)) {
+      return;
+    }
+
+    const rolePick = event.target.closest("[data-role-pick]");
+
+    if (rolePick) {
+      const code = state.pendingRoomCode;
+      closeModal(false);
+      joinRoom(code, undefined, rolePick.dataset.rolePick);
       return;
     }
 

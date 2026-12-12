@@ -31,6 +31,7 @@
    * @property {number}  maxPlayers       固定 10（含房主）
    * @property {string}  hostId           房主的 playerId
    * @property {RoomPhase} phase          等待中／對局中／回合結算／遊戲結算
+   * @property {boolean} paused           房主暫停中（所有玩家離線時會自動暫停，autoPaused = true）
    * @property {number}  round            第幾回合（從 1 開始；等待中為 0）
    *
    * @typedef {Object} PlayerInfo         座位上的玩家（依座位順序排列，包含自己）
@@ -85,6 +86,7 @@
     LEAVE: "room/leave",        // {}                          離開房間（對局中 = 棄權）
     READY: "player/ready",      // { ready: boolean }          非房主在等待中按準備
     START: "game/start",        // {}                          房主開始遊戲
+    SIT: "spectator/sit",       // {}                          觀摩者在等待室加入成玩家
     PAUSE: "game/pause",        // { pause: boolean }         房主暫停／繼續遊戲（暫停時不能出牌，倒數也不會走）
     END: "game/end",            // {}                          房主結束遊戲（有人得分 = 依目前總分結算；還沒人得分 = 回等待室）
     PLAY: "card/play",          // { cardId, chosenColor? }    出牌；萬用牌要帶 chosenColor
