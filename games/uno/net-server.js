@@ -22,8 +22,15 @@
   const MIN_TO_START = 3;      // 開始遊戲所需人數（含房主）
   const WIN_SCORE = 500;
   // 房主可調整的遊戲設定，預設全部關閉
-  const OPT_KEYS = ["items", "stack", "multiSkip", "multiReverse", "noActionFinish"];
-  const optsOf = room => Object.fromEntries(OPT_KEYS.map(k => [k, Boolean(room.opts && room.opts[k])]));
+  // 四種道具卡各自獨立開關（舊房間的 items=true 視為四種全開）
+  const ITEM_OPT = { draw_ten: "itemDrawTen", mirror_shield: "itemMirrorShield", rotation: "itemRotation", swap_hand: "itemSwapHand" };
+  const OPT_KEYS = [...Object.values(ITEM_OPT), "stack", "multiSkip", "multiReverse", "noActionFinish"];
+  const optsOf = room => {
+    const raw = room.opts || {};
+    const legacy = raw.items === true && !Object.values(ITEM_OPT).some(k => k in raw);
+    return Object.fromEntries(OPT_KEYS.map(k => [k, legacy && Object.values(ITEM_OPT).includes(k) ? true : Boolean(raw[k])]));
+  };
+  const enabledItems = room => { const o = optsOf(room); return Object.keys(ITEM_OPT).filter(k => o[ITEM_OPT[k]]); };
   const HB_MS = 25000;        // 心跳間隔
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
   const GRACE_MS = 6000;      // 輪到別人且超時後，多等幾秒才代為出牌
@@ -392,8 +399,8 @@
         return true;
       case A.USE_ITEM: {
         if (!myTurn) return { error: "not_your_turn", message: "道具只能在輪到你時使用" };
-        if (!optsOf(r).items) return { error: "no_item", message: "本房間沒有開啟道具卡" };
         const pr = privOf(ctx, uid), key = action.itemKey;
+        if (!enabledItems(r).includes(key)) return { error: "no_item", message: "本房間沒有開啟這個道具卡" };
         if (r.table.pending && key !== "mirror_shield") return { error: "pending", message: "請先接牌或抽取累積的懲罰" };
         if (!P.ITEM_KEYS.includes(key) || !(pr.items[key] > 0)) return { error: "no_item", message: "這個道具已經用完了" };
         const needsTarget = key === "draw_ten" || key === "swap_hand";
@@ -482,7 +489,7 @@
           })),
           table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0 } : null,
           hand: hand.map(c => ({ id: c.id, face: c.face, playable: Boolean(myTurn && canPlay(room, c.face, hand.length)) })),
-          items: optsOf(room).items ? { ...ITEM_START, ...(priv && room.phase !== "waiting" ? priv.items : {}) } : {},
+          items: Object.fromEntries(enabledItems(room).map(k => [k, priv && room.phase !== "waiting" && priv.items && priv.items[k] != null ? priv.items[k] : ITEM_START[k]])),
           results: room.results ? clone(room.results) : null
         };
       }

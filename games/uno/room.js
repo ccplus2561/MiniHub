@@ -27,8 +27,16 @@
   const QUICK_MESSAGES = ["快點出牌～", "好牌！", "手下留情…", "再來一局！", "GG"];
 
   // 房主可調整的遊戲設定（預設全部關閉）
+  // 四種道具卡各自獨立開關（key 對應 net-server.js 的 ITEM_OPT）
+  const ITEM_OPT = { draw_ten: "itemDrawTen", mirror_shield: "itemMirrorShield", rotation: "itemRotation", swap_hand: "itemSwapHand" };
+  const ITEM_SETTING_DESC = {
+    draw_ten: "指定一位玩家抽 10 張",
+    mirror_shield: "擋下懲罰並反彈給對方",
+    rotation: "所有人手牌傳給下一位",
+    swap_hand: "和指定玩家交換手牌"
+  };
+  const OTHER_ICONS = { stack: "📚", multiSkip: "⛔", multiReverse: "🔄", noActionFinish: "🔢" };
   const SETTINGS = [
-    { key: "items", name: "道具卡", desc: "加入 +10、旋轉卡、換手卡、反彈卡" },
     { key: "stack", name: "疊加懲罰", desc: "+2 / +4 可以一直往下接，接不了的人抽全部" },
     { key: "multiSkip", name: "連出禁止卡", desc: "一次打出多張，依張數禁止後面的玩家" },
     { key: "multiReverse", name: "連出迴轉卡", desc: "一次打出多張，每張各迴轉一次" },
@@ -416,7 +424,7 @@
     screen.querySelector("[data-room-game]").hidden = !game;
     const itemTotal = Object.values(state.items).reduce((sum, count) => sum + count, 0);
     screen.querySelector("[data-room-item-total]").textContent = String(itemTotal);
-    screen.querySelector('[data-tool="items"]').hidden = !state.room.opts.items;
+    screen.querySelector('[data-tool="items"]').hidden = !Object.keys(state.items).length;
     screen.querySelector('[data-tool="settings"]').hidden = game || !isOwner();
 
     if (!game) {
@@ -1093,18 +1101,32 @@
   function openSettings() {
     ui.opts = { ...state.room.opts };
     const list = el("div", "setting-list");
-    SETTINGS.forEach(setting => {
+    const addRow = (key, name, desc, icon) => {
       const button = el("button", "setting-row");
       button.type = "button";
-      button.dataset.setting = setting.key;
+      button.dataset.setting = key;
       button.setAttribute("role", "switch");
+      button.appendChild(icon);
       const text = el("span", "setting-text");
-      text.appendChild(el("b", "", setting.name));
-      text.appendChild(el("small", "", setting.desc));
+      text.appendChild(el("b", "", name));
+      text.appendChild(el("small", "", desc));
       button.appendChild(text);
       button.appendChild(el("i", "setting-switch"));
-      paintSetting(button, ui.opts[setting.key]);
+      paintSetting(button, ui.opts[key]);
       list.appendChild(button);
+    };
+    list.appendChild(el("p", "setting-group", "道具卡（可各別開關）"));
+    ITEMS.forEach(item => {
+      const icon = el("span", "setting-icon is-card");
+      const img = el("img");
+      img.src = `assets/item_${item.key}.svg`;
+      img.alt = "";
+      icon.appendChild(img);
+      addRow(ITEM_OPT[item.key], item.name, ITEM_SETTING_DESC[item.key], icon);
+    });
+    list.appendChild(el("p", "setting-group", "出牌規則"));
+    SETTINGS.forEach(setting => {
+      addRow(setting.key, setting.name, setting.desc, el("span", "setting-icon", OTHER_ICONS[setting.key] || "⚙"));
     });
     showOverlay([overlayHead("SETTINGS", "遊戲設定", "開始遊戲前可以調整。"), list], { label: "遊戲設定", className: "is-compact" });
   }
@@ -1148,7 +1170,7 @@
     }
 
     const grid = el("div", "item-grid");
-    ITEMS.forEach(item => {
+    ITEMS.filter(item => item.key in state.items).forEach(item => {
       const count = state.items[item.key] || 0;
       const card = el("article", "item-card");
       if (!count) card.classList.add("is-empty");
