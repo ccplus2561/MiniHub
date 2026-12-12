@@ -23,8 +23,8 @@
     { key: "rotation", name: "輪轉", desc: "所有玩家把手牌傳給下一位。", needsTarget: false },
     { key: "swap_hand", name: "交換手牌", desc: "指定一位玩家，和他交換整副手牌。", needsTarget: true }
   ];
-  const EMOJIS = ["😀", "😂", "😮", "😭", "😡", "👍", "👏", "🎉"];
-  const QUICK_MESSAGES = ["快點出牌～", "好牌！", "手下留情…", "再來一局！", "GG"];
+  // 聊天室訊息若整句只有表情符號，泡泡會放大顯示
+  const isEmojiText = text => /^[\p{Extended_Pictographic}\u200d\ufe0f\s]+$/u.test(String(text));
 
   // 房主可調整的遊戲設定（預設全部關閉）
   // 四種道具卡各自獨立開關（key 對應 net-server.js 的 ITEM_OPT）
@@ -103,6 +103,7 @@
       sortMode: "number",   // 下一次按「整理」要用的方式：color = 依顏色、number = 依數字
       suppressClickAt: 0,
       chatLog: [],          // 這次進房後收到的聊天訊息
+      guideKey: "skip",     // 牌圖鑑目前選到的牌
       bubbles: {}           // playerId → { text, timer }
     };
   }
@@ -300,18 +301,18 @@
           <button class="tool-btn" type="button" data-tool="rules" aria-label="查看本房規則"><span class="tool-icon" aria-hidden="true">📖</span><span class="tool-label">規則</span></button>
           <button class="tool-btn" type="button" data-tool="pause" aria-label="暫停遊戲" hidden><span class="tool-icon" aria-hidden="true" data-pause-icon>⏸</span><span class="tool-label" data-pause-label>暫停</span></button>
           <button class="tool-btn is-danger" type="button" data-tool="end" aria-label="結束遊戲" hidden><span class="tool-icon" aria-hidden="true">⏹</span><span class="tool-label">結束</span></button>
-          <button class="tool-btn" type="button" data-tool="emote" aria-expanded="false" aria-label="表情與快速訊息"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/><path d="M8 14.2c1 1.8 2.4 2.6 4 2.6s3-.8 4-2.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="tool-label">表情</span></button>
+          <button class="tool-btn" type="button" data-tool="guide" aria-label="UNO 牌圖鑑"><span class="tool-icon" aria-hidden="true">🗂</span><span class="tool-label">圖鑑</span></button>
+          <button class="tool-btn" type="button" data-tool="chat" aria-expanded="false" aria-label="聊天室"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 19 17h-7l-4.5 3.5V17H5a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="8.5" cy="10.5" r="1.3" fill="currentColor"/><circle cx="12" cy="10.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.3" fill="currentColor"/></svg></span><span class="tool-label">聊天室</span></button>
           <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.2" transform="rotate(-14 12 14)" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".65"/><rect x="6.5" y="4" width="11" height="14" rx="2.2" transform="rotate(12 12 11)" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 7.2l1 2.1 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3z" fill="currentColor" transform="rotate(12 12 11)"/></svg></span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
         </div>
-        <div class="emote-pop" data-emote-pop hidden>
-          <div class="emote-grid" data-emote-grid></div>
-          <div class="quick-list" data-quick-list></div>
+        <section class="chat-pop" data-chat-pop hidden aria-label="聊天室">
+          <header class="chat-head"><b>聊天室</b><button class="chat-close" type="button" data-chat-close aria-label="關閉聊天室">✕</button></header>
           <div class="chat-log" data-chat-log aria-live="polite"></div>
           <div class="chat-form" data-chat-form>
             <input class="chat-input" data-chat-input type="text" maxlength="60" placeholder="輸入訊息，按 Enter 送出" aria-label="聊天訊息" autocomplete="off">
             <button class="chat-send" type="button" data-chat-send>送出</button>
           </div>
-        </div>
+        </section>
       </div>
 
       <div class="room-hand" aria-label="你的手牌">
@@ -932,7 +933,7 @@
       if (existing) existing.remove();
       const bubble = ui.bubbles[seat.dataset.key];
       if (!bubble) return;
-      const isEmoji = EMOJIS.includes(bubble.text);
+      const isEmoji = isEmojiText(bubble.text);
       seat.appendChild(el("div", `seat-bubble${isEmoji ? " is-emoji" : ""}`, bubble.text));
     });
   }
@@ -1234,7 +1235,7 @@
     if ((type === A.PLAY || type === A.DRAW) && (!isMyTurn() || ui.busy)) return;
     if (type === A.PLAY) ui.selectedId = null;
     if (type === A.READY || type === A.START || type === A.NEXT_ROUND || type === A.RESTART) sound.tap();
-    if (type === A.CHAT && !action.keep) closeEmote();
+    if (type === A.CHAT && !action.keep) closeChat();
 
     transport.send(action);
     if (type === A.LEAVE) leave();
@@ -1268,7 +1269,7 @@
         break;
       case UI.TOGGLE_EMOTE:
         sound.tap();
-        toggleEmote();
+        toggleChat();
         break;
       case UI.REQUEST_LEAVE:
         requestLeave();
@@ -1284,7 +1285,7 @@
     const hit = selector => target.closest(selector);
 
     if (handleOverlayClick(event)) return;
-    if (!hit("[data-emote-pop], [data-tool=\"emote\"]")) closeEmote();
+    if (!hit("[data-chat-pop], [data-tool=\"chat\"]")) closeChat();
     if (!hit("[data-sort-pop], [data-game-action=\"sort\"]")) closeSortPop();
     if (hit("[data-sort]")) { sortHand(hit("[data-sort]").dataset.sort); closeSortPop(); return; }
 
@@ -1307,6 +1308,8 @@
       if (isPlaying()) dispatch({ type: UI.SELECT_CARD, cardId: hit(".hand-card").dataset.cardId });
     } else if (hit("[data-chat-send]")) {
       submitChat();
+    } else if (hit("[data-chat-close]")) {
+      closeChat();
     } else if (hit("[data-pause-resume]")) {
       dispatch({ type: A.PAUSE, pause: false });
     } else if (hit("[data-draw-pile]")) {
@@ -1351,6 +1354,9 @@
     } else if (hit('[data-tool="rules"]')) {
       sound.tap();
       openRules();
+    } else if (hit('[data-tool="guide"]')) {
+      sound.tap();
+      openGuide();
     } else if (hit('[data-tool="pause"]')) {
       sound.tap();
       dispatch({ type: A.PAUSE, pause: !state.room.paused });
@@ -1363,9 +1369,7 @@
       sound.tap();
       openSettings();
     } else if (hit("[data-tool]")) {
-      dispatch(hit("[data-tool]").dataset.tool === "emote" ? { type: UI.TOGGLE_EMOTE } : { type: UI.OPEN_ITEMS });
-    } else if (hit("[data-emote-send]")) {
-      dispatch({ type: A.CHAT, text: hit("[data-emote-send]").dataset.emoteSend });
+      dispatch(hit("[data-tool]").dataset.tool === "chat" ? { type: UI.TOGGLE_EMOTE } : { type: UI.OPEN_ITEMS });
     } else if (hit("[data-swap-cancel]")) {
       dispatch({ type: A.SEAT_CANCEL });
     } else if (hit("[data-seat-index]")) {
@@ -1387,6 +1391,15 @@
     }
     if (hit("[data-ov-close]")) {
       closeOverlay();
+    } else if (hit("[data-guide-pick]")) {
+      sound.tap();
+      pickGuide(hit("[data-guide-pick]").dataset.guidePick);
+    } else if (hit("[data-guide-replay]")) {
+      sound.tap();
+      pickGuide(ui.guideKey, true);
+    } else if (hit("[data-open-guide]")) {
+      sound.tap();
+      openGuide(hit("[data-open-guide]").dataset.openGuide || undefined);
     } else if (hit("[data-seat-swap]")) {
       const id = hit("[data-seat-swap]").dataset.seatSwap;
       closeOverlay();
@@ -1541,7 +1554,7 @@
     nodes.forEach(node => card.appendChild(node));
     card.setAttribute("aria-label", options.label || "彈出視窗");
     backdrop.hidden = false;
-    closeEmote();
+    closeChat();
     const first = card.querySelector("[data-autofocus]") || card.querySelector("button:not(:disabled)") || card;
     first.focus({ preventScroll: true });
   }
@@ -1752,41 +1765,25 @@
     tipTimer = window.setTimeout(() => { tip.hidden = true; }, 3600);
     sound.open();
   }
-  // 3. 表情與快速訊息
-  function buildEmotePop() {
-    const grid = screen.querySelector("[data-emote-grid]");
-    const list = screen.querySelector("[data-quick-list]");
-    EMOJIS.forEach(emoji => {
-      const button = el("button", "emote-btn", emoji);
-      button.type = "button";
-      button.dataset.emoteSend = emoji;
-      button.setAttribute("aria-label", `表情 ${emoji}`);
-      grid.appendChild(button);
-    });
-    QUICK_MESSAGES.forEach(message => {
-      const button = el("button", "quick-btn", message);
-      button.type = "button";
-      button.dataset.emoteSend = message;
-      list.appendChild(button);
-    });
-  }
+  // 3. 聊天室
   function addChatLog(event) {
     ui.chatLog.push({ playerId: event.playerId, name: nameOf(event.playerId) || "玩家", text: event.text });
-    ui.chatLog = ui.chatLog.slice(-40);
-    const pop = screen.querySelector("[data-emote-pop]");
-    if (pop.hidden && event.playerId !== state.meId && !EMOJIS.includes(event.text)) screen.querySelector('[data-tool="emote"]').classList.add("has-unread");
+    ui.chatLog = ui.chatLog.slice(-60);
+    const pop = screen.querySelector("[data-chat-pop]");
+    if (pop.hidden && event.playerId !== state.meId) screen.querySelector('[data-tool="chat"]').classList.add("has-unread");
     renderChatLog();
   }
   function renderChatLog() {
     const log = screen.querySelector("[data-chat-log]");
     log.textContent = "";
+    if (!ui.chatLog.length) log.appendChild(el("p", "chat-empty", "還沒有人說話，打個招呼吧！"));
     ui.chatLog.forEach(entry => {
-      const row = el("div", `chat-row${entry.playerId === state.meId ? " is-mine" : ""}`);
-      row.appendChild(el("b", "", entry.playerId === state.meId ? "你" : entry.name));
-      row.appendChild(el("span", "", entry.text));
+      const mine = entry.playerId === state.meId;
+      const row = el("div", `chat-row${mine ? " is-mine" : ""}`);
+      if (!mine) row.appendChild(el("b", "", entry.name));
+      row.appendChild(el("span", `chat-text${isEmojiText(entry.text) ? " is-emoji" : ""}`, entry.text));
       log.appendChild(row);
     });
-    log.hidden = !ui.chatLog.length;
     log.scrollTop = log.scrollHeight;
   }
   // 大廳的遊戲 iframe 沒開 allow-forms，所以不用 <form>，改成按鈕 click 與 Enter 鍵
@@ -1798,22 +1795,24 @@
     dispatch({ type: A.CHAT, text, keep: true });
     input.focus({ preventScroll: true });
   }
-  function toggleEmote() {
-    const pop = screen.querySelector("[data-emote-pop]");
+  function toggleChat() {
+    const pop = screen.querySelector("[data-chat-pop]");
     const open = pop.hidden;
     pop.hidden = !open;
-    screen.querySelector('[data-tool="emote"]').setAttribute("aria-expanded", String(open));
+    const tool = screen.querySelector('[data-tool="chat"]');
+    tool.setAttribute("aria-expanded", String(open));
     if (open) {
-      screen.querySelector('[data-tool="emote"]').classList.remove("has-unread");
+      tool.classList.remove("has-unread");
       renderChatLog();
+      screen.querySelector("[data-chat-input]").focus({ preventScroll: true });
     }
   }
-  function closeEmote() {
+  function closeChat() {
     if (!screen) return;
-    const pop = screen.querySelector("[data-emote-pop]");
+    const pop = screen.querySelector("[data-chat-pop]");
     if (pop.hidden) return;
     pop.hidden = true;
-    screen.querySelector('[data-tool="emote"]').setAttribute("aria-expanded", "false");
+    screen.querySelector('[data-tool="chat"]').setAttribute("aria-expanded", "false");
   }
   // 4. 離開確認
   function requestLeave() {
@@ -1840,38 +1839,332 @@
     showOverlay([overlayHead("END", "要結束遊戲嗎？", "會依目前的累計總分結算；如果還沒有人得分，就直接回到等待室。"), actions], { label: "結束遊戲確認", className: "is-compact" });
   }
 
-  // 查看本房規則：房主設定的玩法、時間與裁判規則
+  // 查看本房規則：左＝本房設定，右＝基礎玩法與規定
   function openRules() {
     const opts = state.room.opts || {};
     const first = state.room.first || { mode: "random", seat: 0 };
     const seconds = (state.table && state.table.turnSeconds) || 30;
-    const list = el("div", "rules-list");
-    const group = text => list.appendChild(el("p", "setting-group", text));
-    const row = (on, name, desc) => {
+
+    // ---- 左欄：本房設定 ----
+    const left = el("section", "rules-col is-room");
+    left.appendChild(el("h3", "rules-col-title", "⚙ 本房設定"));
+    const group = (col, text) => col.appendChild(el("p", "setting-group", text));
+    const row = (col, on, name, desc, icon) => {
       const item = el("div", `rules-row${on ? " is-on" : ""}`);
       item.appendChild(el("span", "rules-mark", on ? "✔" : "—"));
+      if (icon) item.appendChild(icon);
       const text = el("span", "setting-text");
       text.appendChild(el("b", "", name));
       if (desc) text.appendChild(el("small", "", desc));
       item.appendChild(text);
-      list.appendChild(item);
+      col.appendChild(item);
     };
-    group("房主開啟的出牌規則");
-    SETTINGS.forEach(setting => row(Boolean(opts[setting.key]), setting.name, setting.desc));
-    group("道具卡");
-    ITEMS.forEach(item => row(Boolean(opts[ITEM_OPT[item.key]]), item.name, ITEM_SETTING_DESC[item.key]));
-    group("開局");
-    row(true, first.mode === "seat" ? `${Number(first.seat) + 1} 號座位先出牌` : "隨機決定誰先出牌", "");
-    group("時間");
-    row(true, `每手 ${seconds} 秒`, "超時會自動抽牌並換下一位");
-    group("裁判規則（人人都是裁判）");
-    row(true, "駁回出牌", "下一位玩家出手前，任何人可按「駁回」；被駁回的人按「收回」把牌拿回手上");
-    row(true, "抓 UNO", "有人剩 1 張卻沒喊 UNO，下一位出手前被抓到要抽 2 張；他有喊卻被亂抓，抓的人抽 2 張");
-    if (isHost()) group("你是房主：可用「暫停」「結束」按鈕控制遊戲");
+    const emojiIcon = emoji => el("span", "rules-icon", emoji);
+    group(left, "房主開啟的出牌規則");
+    SETTINGS.forEach(setting => row(left, Boolean(opts[setting.key]), setting.name, setting.desc, emojiIcon(OTHER_ICONS[setting.key] || "⚙")));
+    group(left, "道具卡");
+    ITEMS.forEach(item => {
+      const icon = el("span", "rules-icon is-card");
+      const img = el("img");
+      img.src = `assets/item_${item.key}.svg`;
+      img.alt = "";
+      icon.appendChild(img);
+      row(left, Boolean(opts[ITEM_OPT[item.key]]), item.name, ITEM_SETTING_DESC[item.key], icon);
+    });
+    group(left, "開局與時間");
+    row(left, true, first.mode === "seat" ? `${Number(first.seat) + 1} 號座位先出牌` : "隨機決定誰先出牌", "", emojiIcon(first.mode === "seat" ? "📍" : "🎲"));
+    row(left, true, `每手 ${seconds} 秒`, "超時會自動抽牌並換下一位", emojiIcon("⏱"));
+    group(left, "裁判規則（人人都是裁判）");
+    row(left, true, "駁回出牌", "下一位玩家出手前，任何人可按「駁回」；被駁回的人按「收回」把牌拿回手上", emojiIcon("⚖"));
+    row(left, true, "抓 UNO", "有人剩 1 張卻沒喊 UNO，下一位出手前被抓到要抽 2 張；他有喊卻被亂抓，抓的人抽 2 張", emojiIcon("🔔"));
+    if (isHost()) group(left, "你是房主：可用「暫停」「結束」按鈕控制遊戲");
+
+    // ---- 右欄：基礎玩法 ----
+    const right = el("section", "rules-col is-basic");
+    right.appendChild(el("h3", "rules-col-title", "📖 基礎玩法與規定"));
+    const basic = (icon, title, desc) => {
+      const item = el("div", "basic-row");
+      item.appendChild(el("span", "basic-icon", icon));
+      const text = el("span", "basic-text");
+      text.appendChild(el("b", "", title));
+      text.appendChild(el("small", "", desc));
+      item.appendChild(text);
+      right.appendChild(item);
+    };
+    basic("🎯", "遊戲目標", "最先把手上的牌全部出完就贏下這一回合。");
+    basic("🃏", "開局", "3–10 人同桌，每人先發 7 張牌，翻開牌堆頂一張當起始牌。");
+    basic("🎨", "怎麼出牌", "輪到你時，出一張和場上最上面那張「同顏色、同數字或同符號」的牌；萬用牌隨時都能出。");
+    // 圖示：出牌配對範例
+    const demo = el("div", "match-demo");
+    const top = el("figure", "match-top");
+    top.appendChild(guideImg("num7_red"));
+    top.appendChild(el("figcaption", "", "場上的牌"));
+    demo.appendChild(top);
+    demo.appendChild(el("span", "match-arrow", "→"));
+    [["num2_red", "同顏色", "red"], ["num7_blue", "同數字", "blue"], ["wild", "萬用牌", "wild"]].forEach(([face, label, tone]) => {
+      const fig = el("figure", `match-card is-${tone}`);
+      fig.appendChild(guideImg(face));
+      fig.appendChild(el("figcaption", "", `✔ ${label}`));
+      demo.appendChild(fig);
+    });
+    right.appendChild(demo);
+    basic("📥", "沒牌可出", "點牌堆抽 1 張；抽到的牌能出就可以立刻出，不能出（或不想出）就換下一位。");
+    basic("⏱", "時間限制", `每手 ${seconds} 秒，超時會自動抽牌並換下一位。`);
+    basic("🔔", "喊 UNO！", "手牌剩 2 張以下時可按「UNO!」；剩 1 張卻沒喊，被抓到要抽 2 張。");
+    basic("🏆", "計分", "贏家拿到其他人剩牌的分數（每張 10 分）；最先累積 500 分的人贏得整場遊戲。");
+    const guideRow = el("button", "guide-link");
+    guideRow.type = "button";
+    guideRow.dataset.openGuide = "";
+    ["skip_red", "reverse_blue", "plus2_yellow", "wild", "wild_draw4"].forEach(face => guideRow.appendChild(guideImg(face)));
+    const guideText = el("span", "guide-link-text");
+    guideText.appendChild(el("b", "", "功能牌怎麼用？"));
+    guideText.appendChild(el("small", "", "打開「牌圖鑑」看動畫說明 ›"));
+    guideRow.appendChild(guideText);
+    right.appendChild(guideRow);
+
+    const split = el("div", "rules-split");
+    split.appendChild(left);
+    split.appendChild(right);
     const actions = el("div", "ov-actions");
     actions.appendChild(overlayButton("知道了", "is-primary", { ovClose: "", autofocus: "" }));
     actions.querySelector("button").setAttribute("data-autofocus", "");
-    showOverlay([overlayHead("RULES", "本房規則", `房主：${state.room.hostName || nameOf(state.room.hostId) || ""}`), list, actions], { label: "本房規則", className: "is-rules" });
+    showOverlay([overlayHead("RULES", "本房規則", `房主：${state.room.hostName || nameOf(state.room.hostId) || ""}`), split, actions], { label: "本房規則", className: "is-rules" });
+  }
+
+  // ================================
+  // UNO 牌圖鑑：功能牌動畫與用法
+  // ================================
+  function guideImg(face) {
+    const img = el("img", "guide-img");
+    img.src = `assets/${face}.svg`;
+    img.alt = "";
+    img.draggable = false;
+    return img;
+  }
+  // 動畫舞台座標（px）：B＝你（下）、L＝左、T＝上、R＝右，順時針依序 B→L→T→R
+  const STAGE = { w: 300, h: 230 };
+  const SEAT_XY = { B: [150, 196], L: [38, 112], T: [150, 34], R: [262, 112] };
+  // 徽章位置（左上角 y、水平置中 x），避開頭像與中央的牌
+  const BADGE_XY = { B: [150, 148], L: [54, 152], T: [208, 20], R: [246, 152] };
+  const SEAT_NAME = { B: "你", L: "玩家 A", T: "玩家 B", R: "玩家 C" };
+  // 每個示範用同一個 4 秒循環，k＝第幾秒開始（0–3）
+  // lit＝輪到誰（亮圈）、ban＝被跳過、fly＝飛牌、badge＝文字徽章
+  const GUIDE_GROUPS = [
+    { title: "功能牌", keys: ["skip", "reverse", "plus2"] },
+    { title: "萬用牌", keys: ["wild", "wild_draw4"] },
+    { title: "道具卡", keys: ["draw_ten", "mirror_shield", "rotation", "swap_hand"] }
+  ];
+  const GUIDE = {
+    skip: {
+      name: "禁止", en: "Skip", face: "skip_red", tag: "功能牌",
+      brief: "下一位玩家被跳過，直接輪到再下一位。",
+      steps: ["輪到你時，出一張和場上同顏色、或同樣是「禁止」的牌。", "下一位玩家這一輪不能出牌，被跳過。", "跳過後，輪到再下一位繼續。"],
+      note: "房主開啟「連出禁止卡」時，可一次打出多張，依張數跳過後面的玩家。",
+      demo: { center: "skip_red", lit: [["B", 0], ["T", 2]], ban: [["L", 1]], badge: [["L", 1, "⛔ 被跳過"]], ring: "cw" }
+    },
+    reverse: {
+      name: "迴轉", en: "Reverse", face: "reverse_blue", tag: "功能牌",
+      brief: "把出牌方向反過來：順時針變逆時針，逆時針變順時針。",
+      steps: ["輪到你時，出一張同顏色、或同樣是「迴轉」的牌。", "出牌方向立刻反轉，輪到「上一位」玩家。", "再出一次迴轉，方向又會轉回來。"],
+      note: "房主開啟「連出迴轉卡」時，可一次打出多張，每張各迴轉一次（偶數張等於沒轉）。",
+      demo: { center: "reverse_blue", lit: [["B", 0], ["R", 2]], badge: [["R", 1, "↺ 反方向"]], ring: "flip" }
+    },
+    plus2: {
+      name: "+2", en: "Draw Two", face: "plus2_yellow", tag: "功能牌",
+      brief: "下一位玩家抽 2 張牌，而且這一輪被跳過。",
+      steps: ["輪到你時，出一張同顏色、或同樣是「+2」的牌。", "下一位玩家抽 2 張牌，不能出牌。", "輪到再下一位繼續。"],
+      note: "房主開啟「疊加懲罰」時，下一位可以接著出 +2 或 +4 往下疊，接不了的人要抽走全部累積的牌。",
+      demo: { center: "plus2_yellow", lit: [["B", 0], ["T", 2]], badge: [["L", 1, "+2"]], fly: [{ to: "L", n: 2, k: 1 }] }
+    },
+    wild: {
+      name: "萬用牌", en: "Wild", face: "wild", tag: "萬用牌",
+      brief: "任何時候都能出，並且由你指定接下來要出的顏色。",
+      steps: ["輪到你時，可以直接出萬用牌，不用管場上是什麼牌。", "出牌後從紅、黃、藍、綠中選一個顏色。", "下一位玩家必須照你選的顏色（或同符號）出牌。"],
+      note: "沒牌可出的時候，手上的萬用牌是最好的救星；但最後一張如果被「禁止功能牌收尾」限制，就不能用它收尾。",
+      demo: { center: "wild", lit: [["B", 0], ["L", 2]], wild: true }
+    },
+    wild_draw4: {
+      name: "萬用 +4", en: "Wild Draw Four", face: "wild_draw4", tag: "萬用牌",
+      brief: "指定顏色，同時讓下一位玩家抽 4 張牌並跳過。",
+      steps: ["輪到你時，可以直接出萬用 +4。", "出牌後選一個顏色。", "下一位玩家抽 4 張牌，不能出牌，由再下一位接著出。"],
+      note: "房主開啟「疊加懲罰」時，下一位可以接 +2 或 +4 往下疊。",
+      demo: { center: "wild_draw4", lit: [["B", 0], ["T", 2]], badge: [["L", 1, "+4"]], fly: [{ to: "L", n: 4, k: 1 }], wild: true }
+    },
+    draw_ten: {
+      name: "抽十張", en: "Draw Ten", face: "item_draw_ten", tag: "道具卡", item: "draw_ten",
+      brief: "指定一位玩家，讓他一次抽 10 張牌。",
+      steps: ["道具卡混在牌堆裡，抽到會自動收進「道具」欄，不佔手牌。", "輪到你時，點右上角「道具」，選「抽十張」並指定一位玩家。", "對方立刻抽 10 張；用完道具你還能繼續出牌。"],
+      note: "有人 +2 / +4 等你接牌時不能使用（只有鏡面護盾可以）。對方有護盾的話，10 張會被反彈回你身上。",
+      demo: { center: "item_draw_ten", lit: [["B", 0]], badge: [["T", 1, "+10"]], fly: [{ to: "T", n: 10, k: 1 }] }
+    },
+    mirror_shield: {
+      name: "鏡面護盾", en: "Mirror Shield", face: "item_mirror_shield", tag: "道具卡", item: "mirror_shield",
+      brief: "擋下下一次的懲罰，並反彈給對方。",
+      steps: ["輪到你時，點「道具」使用鏡面護盾，你身上會立起護盾。", "下一次有人讓你抽牌（+2、+4、抽十張、疊加懲罰），護盾會擋下來。", "原本要你抽的牌，會反彈給出牌的那個人。"],
+      note: "護盾只能擋一次；有累積懲罰等你接牌時，也可以先開護盾再反彈。",
+      demo: { center: "item_mirror_shield", lit: [["B", 0]], badge: [["B", 1, "🛡 擋下！"], ["L", 2, "+2 反彈"]], fly: [{ from: "L", to: "B", n: 2, k: 1 }, { from: "B", to: "L", n: 2, k: 2 }], shield: true }
+    },
+    rotation: {
+      name: "輪轉", en: "Rotation", face: "item_rotation", tag: "道具卡", item: "rotation",
+      brief: "所有玩家把整副手牌傳給下一位。",
+      steps: ["輪到你時，點「道具」使用輪轉。", "每個人的手牌依照目前的出牌方向，傳給下一位玩家（包含你）。", "你拿到的是上一位的手牌，用完還能繼續出牌。"],
+      note: "牌少的人可以用它把爛牌丟給別人；也可能換到更多牌，用之前先看看大家的牌數。",
+      demo: { center: "item_rotation", lit: [["B", 0]], fly: [{ from: "B", to: "L", n: 3, k: 1 }, { from: "L", to: "T", n: 3, k: 1 }, { from: "T", to: "R", n: 3, k: 1 }, { from: "R", to: "B", n: 3, k: 1 }], ring: "cw" }
+    },
+    swap_hand: {
+      name: "交換手牌", en: "Swap Hand", face: "item_swap_hand", tag: "道具卡", item: "swap_hand",
+      brief: "指定一位玩家，和他交換整副手牌。",
+      steps: ["輪到你時，點「道具」選「交換手牌」並指定一位玩家。", "你和對方的整副手牌互換。", "快贏的人手牌被換走，就是最大的反擊。"],
+      note: "兩個人手牌張數會一起互換，剩 1 張的人可能瞬間變成大富翁。",
+      demo: { center: "item_swap_hand", lit: [["B", 0]], badge: [["T", 1, "⇄ 交換"]], fly: [{ from: "B", to: "T", n: 3, k: 1 }, { from: "T", to: "B", n: 3, k: 1 }] }
+    }
+  };
+
+  function buildStage(key) {
+    const g = GUIDE[key];
+    const d = g.demo;
+    const stage = el("div", "d-stage");
+    stage.dataset.demo = key;
+    // 桌面與方向環
+    stage.appendChild(el("div", "d-table"));
+    if (d.ring) {
+      const ring = el("div", `d-ring is-${d.ring}`);
+      ring.textContent = "↻";
+      stage.appendChild(ring);
+    }
+    // 座位
+    Object.keys(SEAT_XY).forEach(id => {
+      const [x, y] = SEAT_XY[id];
+      const seat = el("div", `d-seat${id === "B" ? " is-me" : ""}`);
+      seat.style.left = `${x}px`;
+      seat.style.top = `${y}px`;
+      const lit = (d.lit || []).find(entry => entry[0] === id);
+      const ban = (d.ban || []).find(entry => entry[0] === id);
+      const avatar = el("span", "d-avatar", id === "B" ? "你" : SEAT_NAME[id].slice(-1));
+      if (lit) { avatar.classList.add("is-lit"); avatar.style.setProperty("--k", lit[1]); }
+      seat.appendChild(avatar);
+      const cards = el("span", "d-hand");
+      for (let i = 0; i < 3; i += 1) cards.appendChild(el("i"));
+      if (d.shield && id === "B") { const sh = el("span", "d-shield", "🛡"); seat.appendChild(sh); }
+      seat.appendChild(cards);
+      seat.appendChild(el("small", "d-name", SEAT_NAME[id]));
+      if (ban) { const mark = el("span", "d-ban", "⛔"); mark.style.setProperty("--k", ban[1]); seat.appendChild(mark); }
+      stage.appendChild(seat);
+    });
+    // 中央棄牌
+    const center = el("div", "d-center");
+    center.appendChild(guideImg(d.center));
+    stage.appendChild(center);
+    // 萬用牌選色
+    if (d.wild) {
+      const spin = el("div", "d-wheel");
+      stage.appendChild(spin);
+      const chosen = el("div", "d-chosen");
+      stage.appendChild(chosen);
+    }
+    // 飛牌
+    (d.fly || []).forEach(flight => {
+      const from = SEAT_XY[flight.from || "B"];
+      const to = SEAT_XY[flight.to];
+      const startCenter = !flight.from;   // 沒指定出發點 = 從中央棄牌堆飛出
+      const x0 = startCenter ? STAGE.w / 2 : from[0];
+      const y0 = startCenter ? STAGE.h / 2 : from[1];
+      for (let i = 0; i < flight.n; i += 1) {
+        const card = el("i", "d-fly");
+        card.style.left = `${x0}px`;
+        card.style.top = `${y0}px`;
+        card.style.setProperty("--dx", `${to[0] - x0 + ((i % 5) - 2) * 3}px`);
+        card.style.setProperty("--dy", `${to[1] - y0 + (Math.floor(i / 5)) * 4}px`);
+        card.style.setProperty("--k", flight.k);
+        card.style.setProperty("--i", i);
+        stage.appendChild(card);
+      }
+    });
+    // 文字徽章
+    (d.badge || []).forEach(([id, k, text]) => {
+      const [x, y] = BADGE_XY[id];
+      const badge = el("span", "d-badge", text);
+      badge.style.left = `${x}px`;
+      badge.style.top = `${y}px`;
+      badge.style.setProperty("--k", k);
+      stage.appendChild(badge);
+    });
+    return stage;
+  }
+
+  function renderGuideDetail(key) {
+    const g = GUIDE[key];
+    const box = el("div", "guide-detail-inner");
+    const head = el("div", "guide-detail-head");
+    const art = el("div", "guide-art");
+    art.appendChild(guideImg(g.face));
+    head.appendChild(art);
+    const title = el("div", "guide-title");
+    title.appendChild(el("span", "guide-tag", g.tag));
+    title.appendChild(el("h3", "", g.name));
+    title.appendChild(el("small", "", g.en));
+    head.appendChild(title);
+    box.appendChild(head);
+    box.appendChild(el("p", "guide-brief", g.brief));
+    const stageWrap = el("div", "d-wrap");
+    stageWrap.appendChild(buildStage(key));
+    const replay = el("button", "d-replay", "↻ 重播");
+    replay.type = "button";
+    replay.dataset.guideReplay = "";
+    stageWrap.appendChild(replay);
+    box.appendChild(stageWrap);
+    const steps = el("ol", "guide-steps");
+    g.steps.forEach(text => steps.appendChild(el("li", "", text)));
+    box.appendChild(steps);
+    const note = el("p", "guide-note");
+    note.appendChild(el("b", "", "💡 小提醒　"));
+    note.appendChild(document.createTextNode(g.note));
+    box.appendChild(note);
+    if (g.item) {
+      const on = Boolean(state.room.opts && state.room.opts[ITEM_OPT[g.item]]);
+      box.appendChild(el("p", `guide-room-flag${on ? " is-on" : ""}`, on ? "✔ 本房已開啟這張道具卡" : "— 本房沒有開啟這張道具卡（房主可在設定開啟）"));
+    }
+    return box;
+  }
+
+  function pickGuide(key, replay) {
+    if (!GUIDE[key]) return;
+    ui.guideKey = key;
+    const detail = screen.querySelector("[data-guide-detail]");
+    if (!detail) return;
+    screen.querySelectorAll("[data-guide-pick]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.guidePick === key)));
+    detail.textContent = "";
+    detail.appendChild(renderGuideDetail(key));
+    if (!replay) detail.scrollTop = 0;
+  }
+
+  function openGuide(startKey) {
+    const key = GUIDE[startKey] ? startKey : (ui.guideKey && GUIDE[ui.guideKey] ? ui.guideKey : "skip");
+    const wrap = el("div", "guide-wrap");
+    const list = el("div", "guide-list");
+    GUIDE_GROUPS.forEach(group => {
+      list.appendChild(el("p", "setting-group", group.title));
+      const grid = el("div", "guide-grid");
+      group.keys.forEach(k => {
+        const g = GUIDE[k];
+        const button = el("button", "guide-card");
+        button.type = "button";
+        button.dataset.guidePick = k;
+        button.setAttribute("aria-pressed", "false");
+        button.appendChild(guideImg(g.face));
+        button.appendChild(el("span", "guide-card-name", g.name));
+        grid.appendChild(button);
+      });
+      list.appendChild(grid);
+    });
+    const detail = el("div", "guide-detail");
+    detail.dataset.guideDetail = "";
+    wrap.appendChild(list);
+    wrap.appendChild(detail);
+    const actions = el("div", "ov-actions");
+    actions.appendChild(overlayButton("關閉", "is-ghost", { ovClose: "" }));
+    showOverlay([overlayHead("GUIDE", "UNO 牌圖鑑", "點一張功能牌，看動畫示範與使用說明。"), wrap, actions], { label: "UNO 牌圖鑑", className: "is-guide" });
+    pickGuide(key);
   }
 
   // 5. 房主移交提示
@@ -1958,7 +2251,7 @@
       if (!backdrop.hidden) {
         if (overlayDismissible) closeOverlay();
       } else {
-        closeEmote();
+        closeChat();
       }
     } else if ((event.key === "Enter" || event.key === " ") && backdrop.hidden && event.target.closest && event.target.closest("[data-draw-pile]")) {
       event.preventDefault();
@@ -2008,7 +2301,6 @@
       if (typeof compactHandQuery.addEventListener === "function") {
         compactHandQuery.addEventListener("change", () => { if (state && ui) renderHand(); });
       }
-      buildEmotePop();
       bindHandDrag();
     }
 
@@ -2043,7 +2335,7 @@
     screen.querySelector("[data-turn-banner]").hidden = true;
     screen.querySelector("[data-item-tip]").hidden = true;
     closeOverlay();
-    closeEmote();
+    closeChat();
     document.removeEventListener("keydown", handleKeydown);
     screen.hidden = true;
     document.body.classList.remove("is-in-room");
