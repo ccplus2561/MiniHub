@@ -746,3 +746,19 @@ body.is-in-room .ambient { display: none; }
 .setting-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff9eb; transition: transform .2s; }
 .setting-row[aria-checked="true"] .setting-switch { background: var(--green); }
 .setting-row[aria-checked="true"] .setting-switch::after { transform: translateX(24px); }
+
+/* ---------- 換座位 ---------- */
+.seat.is-pickable { cursor: pointer; }
+.seat.is-pickable .seat-avatar { transition: transform .15s ease, box-shadow .15s ease; }
+.seat.is-pickable:hover .seat-avatar, .seat.is-pickable:focus-visible .seat-avatar { transform: scale(1.1); box-shadow: 0 0 0 3px rgba(247, 240, 220, .65), 0 8px 18px rgba(0, 0, 0, .35); }
+.seat.is-pickable.is-empty:hover .seat-avatar { animation: none; opacity: 1; }
+.seat.is-pickable:focus-visible { outline: none; }
+.room-table[data-seats="ring"] .seat.is-pickable .seat-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swap-pending {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 8;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 6px 8px 6px 14px;
+  border-radius: 99px; background: rgba(20, 24, 44, .92); border: 1px solid rgba(247, 240, 220, .3);
+  font-size: 14px; box-shadow: 0 8px 20px rgba(0, 0, 0, .35);
+}
+.swap-pending[hidden] { display: none; }
+.swap-pending button { flex: 0 0 auto; padding: 5px 14px; border: 0; border-radius: 99px; background: var(--yellow); color: #2b1d05; font: inherit; font-weight: 800; cursor: pointer; }

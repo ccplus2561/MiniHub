@@ -28,7 +28,7 @@
    * @property {string}  code             6 位房間代碼
    * @property {string}  name             房間名稱
    * @property {"public"|"private"} visibility  有密碼 = private（密碼本身不會送到前端）
-   * @property {number}  maxPlayers       2–10
+   * @property {number}  maxPlayers       固定 10（含房主）
    * @property {string}  hostId           房主的 playerId
    * @property {RoomPhase} phase          等待中／對局中／回合結算／遊戲結算
    * @property {number}  round            第幾回合（從 1 開始；等待中為 0）
@@ -36,6 +36,7 @@
    * @typedef {Object} PlayerInfo         座位上的玩家（依座位順序排列，包含自己）
    * @property {string}  id
    * @property {string}  name
+   * @property {number}  seat             座位編號 0–9（等待中固定 10 個座位，可以換位）
    * @property {boolean} isReady          等待中是否按了「準備」（房主不用準備）
    * @property {boolean} connected        false = 斷線中
    * @property {number}  handCount        剩幾張牌（等待中為 0）
@@ -88,7 +89,11 @@
     USE_ITEM: "item/use",       // { itemKey, targetId? }      使用道具；需要目標的帶 targetId
     CHAT: "chat/send",          // { text }                    表情或快速訊息
     NEXT_ROUND: "round/next",   // {}                          回合結算後進下一回合（房主）
-    RESTART: "game/restart"     // {}                          遊戲結算後再來一局（房主）
+    RESTART: "game/restart",    // {}                          遊戲結算後再來一局（房主）
+    SEAT_MOVE: "seat/move",     // { seat }                    等待中換到空座位（直接換）
+    SEAT_SWAP: "seat/swap",     // { targetId }                等待中向有人的座位提出換座位請求
+    SEAT_REPLY: "seat/reply",   // { fromId, accept }          被請求的人同意／拒絕
+    SEAT_CANCEL: "seat/cancel"  // {}                          取消自己送出的請求
   });
 
   // 只在介面內處理、不送伺服器的操作（也走 dispatch，統一入口）
@@ -112,6 +117,8 @@
     UNO_CALLED: "uno_called",         // { playerId }
     ITEM_USED: "item_used",           // { playerId, targetId?, itemKey }
     CHAT: "chat",                     // { playerId, text }
+    SEAT_SWAPPED: "seat_swapped",     // { fromId, toId }  兩人交換了座位
+    SEAT_SWAP_DECLINED: "seat_swap_declined", // { fromId, toId }  對方拒絕了換座位
     NOTICE: "notice",                 // { text }
     ERROR: "error"                    // { code, message }  例如不是你的回合、這張不能出
   });

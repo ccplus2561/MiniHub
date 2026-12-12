@@ -20,6 +20,7 @@
   const TURN_SECONDS = 15;
   const MIN_PLAYERS = 2;       // 對局中少於這個人數就結束
   const MIN_TO_START = 3;      // 開始遊戲所需人數（含房主）
+  const MAX_PLAYERS = 10;      // 人數上限（含房主）＝座位數
   const WIN_SCORE = 500;
   // 房主可調整的遊戲設定，預設全部關閉
   // 四種道具卡各自獨立開關（舊房間的 items=true 視為四種全開）
@@ -125,6 +126,20 @@
     return d;
   }
 
+  // 座位：等待中固定 MAX_PLAYERS 個座位，players 陣列永遠依座位編號排序（出牌順序 = 座位順序）
+  function seatMapOf(players) {
+    const used = new Set(), map = new Map();
+    players.forEach(p => { if (Number.isInteger(p.seat) && p.seat >= 0 && p.seat < MAX_PLAYERS && !used.has(p.seat)) { used.add(p.seat); map.set(p, p.seat); } });
+    players.forEach(p => { if (!map.has(p)) { let s = 0; while (used.has(s)) s += 1; used.add(s); map.set(p, s); } });
+    return map;
+  }
+  function normSeats(room) { seatMapOf(room.players).forEach((seat, p) => { p.seat = seat; }); }
+  function sortSeats(room) { room.players.sort((a, b) => a.seat - b.seat); }
+  function dropSwaps(room, id) {
+    if (!room.swaps) return;
+    delete room.swaps[id];
+    Object.keys(room.swaps).forEach(k => { if (room.swaps[k] && room.swaps[k].to === id) delete room.swaps[k]; });
+  }
   const idxOf = (room, id) => room.players.findIndex(p => p.id === id);
   // 可以開始 / 再開一局的人：房主；房主不在房內時由第一位玩家代理
   const starterOf = room => (idxOf(room, room.hostId) >= 0 || !room.players.length ? room.hostId : room.players[0].id);
@@ -288,6 +303,7 @@
     ctx.priv[uid] = null;
     ctx.dirty.add(uid);
     r.players.splice(i, 1);
+    dropSwaps(r, uid);
     r.memberUids = (r.memberUids || []).filter(u => u !== uid);
     ev(ctx, { type: E.PLAYER_LEFT, playerId: uid, name: pl.name });
     if (r.table && r.table.pendingBy === uid) r.table.pendingBy = null;
@@ -331,6 +347,7 @@
 
   function apply(ctx, action, uid) {
     const r = ctx.room;
+    if (r.phase === "waiting") { normSeats(r); sortSeats(r); }
     const i = idxOf(r, uid);
     if (action.type !== A.LEAVE && i < 0) return { error: "not_member", message: "你不在這個房間裡" };
     const me_ = r.players[i];
@@ -354,9 +371,46 @@
         if (!isHost) return { error: "not_host", message: "只有房主可以開始遊戲" };
         if (r.phase !== "waiting") return null;
         if (r.players.length < MIN_TO_START) return { error: "few_players", message: `至少需要 ${MIN_TO_START} 位玩家` };
-        r.round = 0; r.totals = {}; r.wins = {};
+        r.round = 0; r.totals = {}; r.wins = {}; r.swaps = {};
         dealRound(ctx, true);
         return true;
+      case A.SEAT_MOVE: {
+        if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能換座位" };
+        const seat = Number(action.seat);
+        if (!Number.isInteger(seat) || seat < 0 || seat >= MAX_PLAYERS) return null;
+        if (r.players.some(p => p.seat === seat)) return { error: "seat_taken", message: "這個座位已經有人了" };
+        me_.seat = seat;
+        sortSeats(r);
+        return true;
+      }
+      case A.SEAT_SWAP: {
+        if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能換座位" };
+        const target = r.players.find(p => p.id === action.targetId);
+        if (!target || target.id === uid) return { error: "no_target", message: "找不到這位玩家" };
+        r.swaps = r.swaps || {};
+        r.swaps[uid] = { to: target.id, at: Date.now() };
+        return true;
+      }
+      case A.SEAT_CANCEL:
+        if (r.swaps) delete r.swaps[uid];
+        return true;
+      case A.SEAT_REPLY: {
+        const req = r.swaps && r.swaps[action.fromId];
+        if (!req || req.to !== uid) return { error: "no_request", message: "這個換座位請求已經失效" };
+        delete r.swaps[action.fromId];
+        const from = r.players.find(p => p.id === action.fromId);
+        if (r.phase !== "waiting" || !from) return { error: "no_request", message: "這個換座位請求已經失效" };
+        if (action.accept) {
+          const keep = from.seat;
+          from.seat = me_.seat;
+          me_.seat = keep;
+          sortSeats(r);
+          ev(ctx, { type: E.SEAT_SWAPPED, fromId: from.id, toId: uid });
+        } else {
+          ev(ctx, { type: E.SEAT_SWAP_DECLINED, fromId: from.id, toId: uid });
+        }
+        return true;
+      }
       case A.PLAY: {
         if (!myTurn) return { error: "not_your_turn", message: "還沒輪到你" };
         const pr = privOf(ctx, uid);
@@ -479,12 +533,16 @@
         const playing = room.phase === "playing";
         const myTurn = playing && room.table && room.table.turnPlayerId === uid;
         const hand = room.phase === "waiting" || !priv ? [] : priv.hand;
+        const seatMap = seatMapOf(room.players);
+        const swaps = room.phase === "waiting" ? room.swaps || {} : {};
         return {
           version: P.VERSION,
-          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: room.maxPlayers, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round, opts: optsOf(room) },
+          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: MAX_PLAYERS, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round, opts: optsOf(room) },
           meId: uid,
+          swapIn: Object.keys(swaps).filter(f => swaps[f] && swaps[f].to === uid && room.players.some(p => p.id === f)).map(f => ({ fromId: f, at: swaps[f].at })),
+          swapOut: swaps[uid] && room.players.some(p => p.id === swaps[uid].to) ? { toId: swaps[uid].to, at: swaps[uid].at } : null,
           players: room.players.map(p => ({
-            id: p.id, name: p.name, isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
+            id: p.id, name: p.name, seat: seatMap.get(p), isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
             connected: p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
           })),
           table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0 } : null,
@@ -599,7 +657,7 @@
   // 大廳用：房間列表、建立、加入、離開
   // ================================
   const toLobby = r => ({
-    id: r.code, code: r.code, name: r.name, host: r.hostName, players: r.players.length, maxPlayers: r.maxPlayers,
+    id: r.code, code: r.code, name: r.name, host: r.hostName, players: r.players.length, maxPlayers: MAX_PLAYERS,
     visibility: r.visibility, locked: Boolean(r.passHash), phase: r.phase, mine: r.players.some(p => p.id === me().uid), owner: r.hostId === me().uid, theme: r.theme || null, at: r.at
   });
 
@@ -610,8 +668,8 @@
     const salt = password ? randomSalt() : "";
     const room = {
       code, name, visibility: password ? "private" : "public", passSalt: salt, passHash: password ? await hashPass(password, salt) : "",
-      maxPlayers, hostId: m.uid, hostName: m.name, phase: "waiting", round: 0, theme: theme || null,
-      players: [{ id: m.uid, name: m.name, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 }],
+      maxPlayers: MAX_PLAYERS, hostId: m.uid, hostName: m.name, phase: "waiting", round: 0, theme: theme || null, swaps: {},
+      players: [{ id: m.uid, name: m.name, seat: 0, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 }],
       memberUids: [m.uid], table: null, results: null, totals: {}, wins: {}, events: [], evN: 0, at: Date.now()
     };
     const res = await run(c => c.create(room));
@@ -634,8 +692,13 @@
       if (p) { p.connected = true; p.hb = (p.hb || 0) + 1; return true; }
       if (r.passHash && r.hostId !== m.uid && r.passHash !== hash) return { error: "pass" };
       if (r.phase !== "waiting") return { error: "started" };
-      if (r.players.length >= r.maxPlayers) return { error: "full" };
-      r.players.push({ id: m.uid, name: m.name, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 });
+      if (r.players.length >= MAX_PLAYERS) return { error: "full" };
+      normSeats(r);
+      const taken = new Set(r.players.map(x => x.seat));
+      let seat = 0;
+      while (taken.has(seat)) seat += 1;
+      r.players.push({ id: m.uid, name: m.name, seat, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 });
+      sortSeats(r);
       r.memberUids = (r.memberUids || []).concat(m.uid);
       ev({ room: r }, { type: E.PLAYER_JOINED, playerId: m.uid });
       return true;

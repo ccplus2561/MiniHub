@@ -54,8 +54,15 @@
   let overlayDismissible = true;
   let tipTimer = null;
 
+  const SEAT_COUNT = 10;   // 等待中固定 10 個座位（含房主）
+  const SWAP_WAIT_MS = 20000;   // 換座位請求等多久沒回應就自動取消
+
   function createUiState() {
     return {
+      swapShownKey: "",     // 已經跳出過的換座位請求（避免重複跳）
+      swapTimer: 0,         // 自己送出的請求：逾時自動取消
+      swapOutKey: "",
+      swapPromptTimer: 0,
       selectedId: null,     // 選中的手牌
       pendingWildId: null,  // 等待選色的萬用牌
       busy: false,          // 動畫播放中
@@ -183,6 +190,9 @@
   };
   const displayName = id => (id === state.meId ? "你" : nameOf(id) || "玩家");
 
+  // 座位編號（舊資料沒有 seat 時，用排列順序代替）
+  const seatNo = player => (Number.isInteger(player.seat) ? player.seat : state.players.indexOf(player));
+
   // 其他玩家，從自己的下一位開始依座位順序排
   function getOthers() {
     const index = state.players.findIndex(player => player.id === state.meId);
@@ -232,6 +242,7 @@
             </div>
           </div>
         </div>
+        <div class="swap-pending" data-swap-pending hidden role="status"><span data-swap-pending-text></span><button type="button" data-swap-cancel>取消</button></div>
         <div class="table-tools">
           <button class="tool-btn" type="button" data-tool="settings" aria-label="遊戲設定" hidden><span class="tool-icon" aria-hidden="true">⚙</span><span class="tool-label">設定</span></button>
           <button class="tool-btn" type="button" data-tool="emote" aria-expanded="false" aria-label="表情與快速訊息"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/><path d="M8 14.2c1 1.8 2.4 2.6 4 2.6s3-.8 4-2.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="tool-label">表情</span></button>
@@ -283,6 +294,7 @@
     screen.dataset.phase = inGame() ? "playing" : "waiting";
     renderHeader();
     renderSeats();
+    renderSwapState();
     renderCenter();
     renderStatus();
     renderControls();
@@ -349,16 +361,40 @@
   function renderSeats() {
     const table = screen.querySelector("[data-room-table]");
     table.querySelectorAll(".seat").forEach(node => node.remove());
-    const others = getOthers();
     const game = inGame();
     const turnId = isPlaying() ? state.table.turnPlayerId : null;
-    const slots = game ? Math.max(1, others.length) : Math.max(1, state.room.maxPlayers - 1);
 
-    // 其他座位：沿牌桌上半圈均分
-    for (let i = 0; i < slots; i += 1) {
-      const player = others[i] || null;
-      if (game && !player) continue;
-      const seat = createSeat(player, i + 1, "", { showCount: game, isTurn: player && player.id === turnId });
+    if (!game) {
+      // 等待中：固定 10 個座位繞整張桌子，自己在最下方；點空位直接換過去、點玩家可以請對方換座位
+      const me = getMe();
+      const mySeat = me ? seatNo(me) : 0;
+      const bySeat = new Map(state.players.map(player => [seatNo(player), player]));
+      for (let step = 1; step < SEAT_COUNT; step += 1) {
+        const index = (mySeat + step) % SEAT_COUNT;
+        const player = bySeat.get(index) || null;
+        const seat = createSeat(player, step, "is-pickable", {});
+        seat.dataset.seatIndex = String(index);
+        seat.setAttribute("role", "button");
+        seat.tabIndex = 0;
+        seat.setAttribute("aria-label", player ? `${player.name}：換座位` : "移到這個空位");
+        const rad = (90 + 360 / SEAT_COUNT * step) * Math.PI / 180;
+        seat.style.left = `${50 + 44 * Math.cos(rad)}%`;
+        seat.style.top = `${49 + 34 * Math.sin(rad)}%`;
+        table.appendChild(seat);
+      }
+      table.appendChild(createSeat(me, 0, "seat-me-slot", {}));
+      table.dataset.seats = "ring";
+      ui.justJoined.clear();
+      return;
+    }
+
+    // 遊戲中：隱藏沒人的座位，剩下的玩家沿牌桌上半圈均分
+    table.dataset.seats = "arc";
+    const others = getOthers();
+    const slots = Math.max(1, others.length);
+    for (let i = 0; i < others.length; i += 1) {
+      const player = others[i];
+      const seat = createSeat(player, i + 1, "", { showCount: true, isTurn: player.id === turnId });
       const angle = slots === 1 ? 270 : 190 + i * (160 / (slots - 1));
       const rad = angle * Math.PI / 180;
       seat.style.left = `${50 + 44 * Math.cos(rad)}%`;
@@ -367,6 +403,54 @@
     }
     table.appendChild(createSeat(getMe(), 0, "seat-me-slot", { isTurn: turnId === state.meId }));
     ui.justJoined.clear();
+  }
+
+  // ---------- 換座位 ----------
+  function openSeatMenu(playerId) {
+    const player = playerById(playerId);
+    if (!player || player.id === state.meId || inGame()) return;
+    const pending = state.swapOut && state.swapOut.toId === playerId;
+    const actions = el("div", "ov-actions");
+    actions.appendChild(overlayButton(pending ? "已送出，等待回應…" : "換座位", "is-primary", { seatSwap: playerId }));
+    actions.lastChild.disabled = Boolean(pending);
+    actions.appendChild(overlayButton("取消", "is-ghost", { ovClose: "" }));
+    showOverlay([overlayHead("SEAT", player.name, "要和這位玩家交換座位嗎？對方同意後才會交換。"), actions], { label: "換座位", className: "is-compact" });
+  }
+
+  function renderSwapState() {
+    const chip = screen.querySelector("[data-swap-pending]");
+    const out = !inGame() && state.swapOut ? state.swapOut : null;
+    chip.hidden = !out;
+    if (out) chip.querySelector("[data-swap-pending-text]").textContent = `已向 ${nameOf(out.toId)} 送出換座位請求，等待回應…`;
+    const outKey = out ? `${out.toId}:${out.at}` : "";
+    if (outKey !== ui.swapOutKey) {
+      window.clearTimeout(ui.swapTimer);
+      ui.swapOutKey = outKey;
+      if (out) {
+        const currentUi = ui;
+        ui.swapTimer = window.setTimeout(() => {
+          if (ui === currentUi && ui.swapOutKey === outKey) { showNotice(`${nameOf(out.toId)} 沒有回應，已取消換座位請求`); dispatch({ type: A.SEAT_CANCEL }); }
+        }, SWAP_WAIT_MS);
+      }
+    }
+
+    // 別人想跟我換：跳出視窗讓我決定
+    const incoming = !inGame() && state.swapIn && state.swapIn.length ? state.swapIn[0] : null;
+    if (!incoming) { ui.swapShownKey = ""; return; }
+    const key = `${incoming.fromId}:${incoming.at}`;
+    const backdrop = screen.querySelector("[data-ov]");
+    if (key === ui.swapShownKey || !backdrop.hidden) return;
+    ui.swapShownKey = key;
+    const actions = el("div", "ov-actions");
+    actions.appendChild(overlayButton("同意", "is-primary", { seatReply: "yes", seatFrom: incoming.fromId }));
+    actions.appendChild(overlayButton("拒絕", "is-ghost", { seatReply: "no", seatFrom: incoming.fromId }));
+    showOverlay([overlayHead("SEAT", "換座位", `${nameOf(incoming.fromId)} 想和你交換座位，要答應嗎？`), actions], { label: "換座位請求", className: "is-compact", dismissible: false });
+    sound.open();
+    const currentUi = ui;
+    window.clearTimeout(ui.swapPromptTimer);
+    ui.swapPromptTimer = window.setTimeout(() => {
+      if (ui === currentUi && ui.swapShownKey === key && !backdrop.hidden && backdrop.querySelector("[data-seat-from]")) closeOverlay();
+    }, SWAP_WAIT_MS - 2000);
   }
 
   function renderCenter() {
@@ -744,6 +828,19 @@
         sound.item();
       }
     },
+    [E.SEAT_SWAPPED]: {
+      after: event => {
+        sound.success();
+        showNotice(`${displayName(event.fromId)} 和 ${displayName(event.toId)} 交換了座位`);
+      }
+    },
+    [E.SEAT_SWAP_DECLINED]: {
+      after: event => {
+        if (event.fromId !== state.meId) return;
+        sound.error();
+        showNotice(`${nameOf(event.toId)} 拒絕了換座位`);
+      }
+    },
     [E.NOTICE]: { after: event => showNotice(event.text) },
     [E.ERROR]: {
       after: event => {
@@ -898,6 +995,13 @@
       dispatch(hit("[data-tool]").dataset.tool === "emote" ? { type: UI.TOGGLE_EMOTE } : { type: UI.OPEN_ITEMS });
     } else if (hit("[data-emote-send]")) {
       dispatch({ type: A.CHAT, text: hit("[data-emote-send]").dataset.emoteSend });
+    } else if (hit("[data-swap-cancel]")) {
+      dispatch({ type: A.SEAT_CANCEL });
+    } else if (hit("[data-seat-index]")) {
+      if (inGame()) return;
+      const seat = hit("[data-seat-index]");
+      if (seat.dataset.key) openSeatMenu(seat.dataset.key);
+      else dispatch({ type: A.SEAT_MOVE, seat: Number(seat.dataset.seatIndex) });
     }
   }
 
@@ -912,6 +1016,15 @@
     }
     if (hit("[data-ov-close]")) {
       closeOverlay();
+    } else if (hit("[data-seat-swap]")) {
+      const id = hit("[data-seat-swap]").dataset.seatSwap;
+      closeOverlay();
+      dispatch({ type: A.SEAT_SWAP, targetId: id });
+      showNotice(`已向 ${nameOf(id)} 送出換座位請求`);
+    } else if (hit("[data-seat-reply]")) {
+      const button = hit("[data-seat-reply]");
+      closeOverlay();
+      dispatch({ type: A.SEAT_REPLY, fromId: button.dataset.seatFrom, accept: button.dataset.seatReply === "yes" });
     } else if (hit("[data-setting]")) {
       const button = hit("[data-setting]");
       const key = button.dataset.setting;
@@ -1343,6 +1456,9 @@
       } else {
         closeEmote();
       }
+    } else if ((event.key === "Enter" || event.key === " ") && backdrop.hidden && event.target.closest && event.target.closest(".seat[data-seat-index]")) {
+      event.preventDefault();
+      event.target.closest(".seat[data-seat-index]").click();
     } else if (event.key === "Tab" && !backdrop.hidden) {
       const focusable = Array.from(backdrop.querySelectorAll("button:not(:disabled)"));
       if (!focusable.length) {

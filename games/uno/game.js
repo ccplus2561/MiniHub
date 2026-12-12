@@ -8,7 +8,7 @@
   const DEFAULT_PLAYER_NAME = "派對玩家";
   const ROOM_CODE_LENGTH = 6;
   const ROOM_CODE_CHARACTERS = "0123456789";
-  const DEFAULT_MAX_PLAYERS = 6;
+  const DEFAULT_MAX_PLAYERS = 10;   // 人數上限（含房主）
 
   const ROOM_VISIBILITY = Object.freeze({
     public: { label: "公開房間", badgeClass: "", icon: "globe" },
