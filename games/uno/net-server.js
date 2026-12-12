@@ -20,6 +20,7 @@
   const TURN_SECONDS = 15;
   const MIN_PLAYERS = 2;       // 對局中少於這個人數就結束
   const MIN_TO_START = 3;      // 開始遊戲所需人數（含房主）
+  const HAND_SIZE = 7;         // 每人起始手牌
   const MAX_PLAYERS = 10;      // 人數上限（含房主）＝座位數
   const WIN_SCORE = 500;
   // 房主可調整的遊戲設定，預設全部關閉
@@ -41,7 +42,7 @@
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
   const GRACE_MS = 6000;      // 輪到別人且超時後，多等幾秒才代為出牌
   const EVENT_KEEP = 12;
-  const ITEM_START = { draw_ten: 1, mirror_shield: 2, rotation: 1, swap_hand: 1 };
+  const ITEM_START = { draw_ten: 0, mirror_shield: 0, rotation: 0, swap_hand: 0 };   // 道具只靠牌堆裡唯一的那張道具卡取得
   const WAIT_MS = 8000;
   const OP_MS = 10000;
   const RETRY_MS = 1500;
@@ -120,7 +121,10 @@
     for (let i = a.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   }
-  function fullDeck() {
+  // 牌組組成（每種牌的張數）：
+  //   數字0：四色各1；數字1~9：四色各2；skip / reverse / plus2：四色各2；wild、wild_draw4：各4；道具：全場只有1張
+  const isItemCard = face => String(face).startsWith("item_");
+  function deckFaces(room) {
     const d = [];
     P.COLORS.forEach(color => {
       d.push(`num0_${color}`);
@@ -128,7 +132,36 @@
       ["skip", "reverse", "plus2"].forEach(kind => d.push(`${kind}_${color}`, `${kind}_${color}`));
     });
     for (let i = 0; i < 4; i += 1) d.push("wild", "wild_draw4");
+    const items = enabledItems(room);   // 道具卡：有開啟任一道具才放入，種類隨機
+    if (items.length) d.push(`item_${items[Math.floor(Math.random() * items.length)]}`);
     return d;
+  }
+  // 每張牌在本回合有唯一 id（c0、c1…），牌從牌堆 → 手牌 → 棄牌堆 → 重洗都帶著同一個 id
+  function buildDeck(room) {
+    const cards = shuffle(deckFaces(room)).map((face, i) => ({ id: `c${i}`, face }));
+    return { draw: cards, discard: [], gone: [], n: cards.length, total: cards.length };
+  }
+  // 舊版牌堆存的是字串，讀進來時補成 { id, face }
+  function normDeck(d) {
+    let fixed = false;
+    ["draw", "discard"].forEach(k => {
+      d[k] = (d[k] || []).map(c => { if (typeof c === "string") { fixed = true; return { id: `c${d.n++}`, face: c }; } return c; });
+    });
+    if (!d.gone) { d.gone = []; fixed = true; }
+    return fixed;
+  }
+  // 對帳：牌堆 + 棄牌 + 桌面 + 所有手牌 + 已轉成道具的牌，id 不可重複，張數與種類要和牌組規格完全一致
+  function auditCards(ctx) {
+    const r = ctx.room, d = ctx.deck;
+    const all = [...d.draw, ...d.discard, ...(d.gone || [])];
+    if (r.table) all.push(r.table.topCard);
+    r.players.forEach(p => { const pr = ctx.priv[p.id]; if (pr) all.push(...pr.hand); });
+    if (new Set(all.map(c => c.id)).size !== all.length) return "牌 id 重複";
+    const count = list => list.reduce((m, f) => { const k = isItemCard(f) ? "item" : f; m[k] = (m[k] || 0) + 1; return m; }, {});
+    const want = count(deckFaces(r)), got = count(all.map(c => c.face));
+    const keys = new Set([...Object.keys(want), ...Object.keys(got)]);
+    for (const k of keys) if ((want[k] || 0) !== (got[k] || 0)) return `牌數不符：${k}`;
+    return null;
   }
 
   // 座位：等待中固定 MAX_PLAYERS 個座位，players 陣列永遠依座位編號排序（出牌順序 = 座位順序）
@@ -167,14 +200,25 @@
     pl.handCount = pr.hand.length;
     ctx.dirty.add(uid);
   }
+  const ITEM_NAMES = { draw_ten: "抽十張", mirror_shield: "鏡面護盾", rotation: "輪轉", swap_hand: "交換手牌" };
+  // 抽到唯一的道具卡：不進手牌，直接變成一個道具，再多抽一張補滿
+  function claimItem(ctx, uid, card) {
+    const key = card.face.slice(5), pr = privOf(ctx, uid);
+    pr.items = pr.items || {};
+    pr.items[key] = (pr.items[key] || 0) + 1;
+    ctx.deck.gone.push(card);
+    ctx.dirty.add(uid);
+    ev(ctx, { type: E.NOTICE, text: `${nameOf(ctx.room, uid)} 抽到道具卡「${ITEM_NAMES[key] || key}」！` });
+  }
   function give(ctx, uid, count) {
     const d = ctx.deck, pr = privOf(ctx, uid);
     let got = 0;
-    for (let i = 0; i < count; i += 1) {
+    while (got < count) {
       if (!d.draw.length && d.discard.length) { d.draw = shuffle(d.discard); d.discard = []; }
       if (!d.draw.length) break;
-      pr.hand.push({ id: `c${d.n}`, face: d.draw.pop() });
-      d.n += 1;
+      const card = d.draw.pop();
+      if (isItemCard(card.face)) { claimItem(ctx, uid, card); continue; }
+      pr.hand.push(card);
       got += 1;
     }
     ctx.deckDirty = true;
@@ -226,7 +270,7 @@
   // 套用牌效果，回傳要前進幾位
   function applyCard(ctx, uid, card, chosenColor, count) {
     const r = ctx.room, t = r.table;
-    ctx.deck.discard.push(t.topCard.face);
+    ctx.deck.discard.push({ id: t.topCard.id, face: t.topCard.face });
     ctx.deckDirty = true;
     t.topCard = { id: card.id, face: card.face };
     t.currentColor = P.cardColor(card.face) || chosenColor;
@@ -275,29 +319,32 @@
     // 第一回合依房主設定決定誰先出牌（預設電腦隨機）；之後的回合維持隨機。方向一律從順時針開始
     const first = normFirst(r.first);
     const starter = r.round === 0 && first.mode === "seat" ? r.players.find(p => p.seat === first.seat) : null;
-    ctx.deck = { draw: shuffle(fullDeck()), discard: [], n: 0 };
+    ctx.deck = buildDeck(r);
     ctx.deckDirty = true;
     r.phase = "playing";
     r.round += 1;
     r.results = null;
-    // 起始翻開的牌：從牌堆挑一張數字牌
-    let k = ctx.deck.draw.length - 1;
-    while (k > 0 && !ctx.deck.draw[k].startsWith("num")) k -= 1;
-    const face = ctx.deck.draw.splice(k, 1)[0];
+    // 開局桌上的牌：強制只能是數字牌（從牌堆裡隨機挑一張，不會被發進任何人手裡）
+    const nums = ctx.deck.draw.map((c, i) => (c.face.startsWith("num") ? i : -1)).filter(i => i >= 0);
+    const start = ctx.deck.draw.splice(nums[Math.floor(Math.random() * nums.length)], 1)[0];
     r.table = {
-      topCard: { id: `c${ctx.deck.n++}`, face }, currentColor: P.cardColor(face), direction: 1,
+      topCard: { id: start.id, face: start.face }, currentColor: P.cardColor(start.face), direction: 1,
       turnPlayerId: (starter || r.players[Math.floor(Math.random() * r.players.length)]).id,
       turnSeconds: TURN_SECONDS, turnStartedAt: Date.now(), drawPileCount: 0, drew: false
     };
+    // 每人從洗好的牌堆依序拿 7 張（同一副牌、同一個交易，所以不可能重複）
     r.players.forEach(p => {
       const old = ctx.priv[p.id];
       ctx.priv[p.id] = { hand: [], items: resetItems || !old ? { ...ITEM_START } : old.items, hv: p.hv || 0 };
       p.saidUno = false;
-      give(ctx, p.id, 7);
+      give(ctx, p.id, HAND_SIZE);
       touch(ctx, p.id);
     });
     r.table.drawPileCount = ctx.deck.draw.length;
+    const bad = auditCards(ctx);
+    if (bad) return { error: "deck_error", message: `發牌檢查失敗（${bad}），請再按一次開始` };
     ev(ctx, { type: E.DEALT, round: r.round });
+    return true;
   }
 
   // 離開房間（對局中 = 棄權）
@@ -307,7 +354,7 @@
     const pl = r.players[i];
     const wasTurn = Boolean(r.table && r.phase === "playing" && r.table.turnPlayerId === uid);
     const nextId = wasTurn ? r.players[stepIdx(r, i, 1)].id : null;
-    if (ctx.deck && ctx.priv[uid]) { ctx.deck.discard.push(...ctx.priv[uid].hand.map(c => c.face)); ctx.deckDirty = true; }
+    if (ctx.deck && ctx.priv[uid]) { ctx.deck.discard.push(...ctx.priv[uid].hand.map(c => ({ id: c.id, face: c.face }))); ctx.deckDirty = true; }
     ctx.priv[uid] = null;
     ctx.dirty.add(uid);
     r.players.splice(i, 1);
@@ -355,6 +402,7 @@
 
   function apply(ctx, action, uid) {
     const r = ctx.room;
+    if (ctx.deck && normDeck(ctx.deck)) ctx.deckDirty = true;
     if (r.phase === "waiting") { normSeats(r); sortSeats(r); r.maxPlayers = MAX_PLAYERS; }
     const i = idxOf(r, uid);
     if (action.type !== A.LEAVE && i < 0) return { error: "not_member", message: "你不在這個房間裡" };
@@ -382,8 +430,7 @@
         if (r.players.length < MIN_TO_START) return { error: "few_players", message: `至少需要 ${MIN_TO_START} 位玩家` };
         if (normFirst(r.first).mode === "seat" && !r.players.some(p => p.seat === normFirst(r.first).seat)) return { error: "first_seat_empty", message: `指定先出牌的 ${normFirst(r.first).seat + 1} 號座位沒有人，請到設定重新選擇` };
         r.round = 0; r.totals = {}; r.wins = {}; r.swaps = {};
-        dealRound(ctx, true);
-        return true;
+        return dealRound(ctx, true);
       case A.SEAT_MOVE: {
         if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能換座位" };
         const seat = Number(action.seat);
@@ -434,7 +481,7 @@
         if (count > 1 && (!((symbol === "skip" && opts.multiSkip) || (symbol === "reverse" && opts.multiReverse)) || extras.length !== count - 1)) return { error: "not_playable", message: "不能這樣連出" };
         if (opts.noActionFinish && count === pr.hand.length && !card.face.startsWith("num")) return { error: "not_playable", message: "最後一張不能是功能牌" };
         pr.hand = pr.hand.filter(c => c !== card && !extras.includes(c));
-        ctx.deck.discard.push(...extras.map(c => c.face));
+        ctx.deck.discard.push(...extras.map(c => ({ id: c.id, face: c.face })));
         if (count > 1) ev(ctx, { type: E.NOTICE, text: `${me_.name} 一次打出 ${count} 張${symbol === "skip" ? "禁止" : "迴轉"}` });
         touch(ctx, uid);
         if (me_.handCount !== 1) me_.saidUno = false;
@@ -494,8 +541,7 @@
         return true;
       case A.NEXT_ROUND:
         if (r.phase !== "roundEnd") return null;
-        dealRound(ctx, false);
-        return true;
+        return dealRound(ctx, false);
       case A.RESTART:
         if (!isHost) return { error: "not_host", message: "只有房主可以再開一局" };
         if (r.phase !== "gameEnd") return null;
