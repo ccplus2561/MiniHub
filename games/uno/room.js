@@ -95,6 +95,9 @@
       timerKey: "",
       resultsKey: "",
       justJoined: new Set(),
+      seatSig: "",          // 上一次畫座位的內容簽章（沒變就不重畫）
+      handSig: "",          // 上一次畫手牌的內容簽章
+      queued: 0,            // 排隊等著播放的伺服器訊息數（太多就跳過動畫直接追上最新狀態）
       handOrder: [],        // 我自己的手牌排列（只存在這台裝置，不用同步給別人）
       handRound: 0,
       sortMode: "number",   // 下一次按「整理」要用的方式：color = 依顏色、number = 依數字
@@ -362,17 +365,28 @@
     screen.querySelector("[data-spectator-flag]").hidden = !isSpectator();
     applyView();
     renderHeader();
-    renderSeats();
+    const seatSig = seatSignature();
+    if (seatSig !== ui.seatSig || ui.justJoined.size) { ui.seatSig = seatSig; renderSeats(); }
     paintFirst();
     renderSwapState();
     renderCenter();
     renderStatus();
     renderControls();
     renderJudge();
-    renderHand();
+    if (handSignature() !== ui.handSig) renderHand();
     applyBubbles();
     renderResults();
     checkTurnChange();
+  }
+
+  // 座位畫面只取決於這些資料；沒變（例如只是心跳）就不用整排重畫
+  function seatSignature() {
+    const turnId = isPlaying() ? state.table.turnPlayerId : "";
+    return JSON.stringify([inGame(), turnId, viewMode, state.meId, isSpectator(), state.room.hostId, state.players.map(p => [p.id, p.name, p.seat, p.isReady, p.handCount, p.connected])]);
+  }
+  function handSignature() {
+    const hintOn = Boolean(state.room.opts && state.room.opts.hint);
+    return JSON.stringify([state.room.round, inGame(), hintOn, ui.selectedId, compactHandQuery.matches, orderedHand().map(card => [card.id, card.face, Boolean(card.playable)])]);
   }
 
   function renderHeader() {
@@ -766,6 +780,7 @@
     });
     layoutHand();
     paintDrag();
+    ui.handSig = handSignature();
   }
 
   // ---------- 手牌排序：自動整理 + 拖曳 ----------
@@ -986,23 +1001,31 @@
   // 伺服器訊息：先播事件動畫，再 render(state)
   // ================================
   function receive(message) {
-    inbox = inbox.then(() => applyMessage(message)).catch(error => console.error(error));
+    if (!ui) return;
+    const session = ui;
+    session.queued += 1;
+    inbox = inbox
+      .then(() => applyMessage(message, session.queued > 2))
+      .catch(error => console.error(error))
+      .finally(() => { session.queued -= 1; });
   }
 
-  async function applyMessage({ state: next, events = [] }) {
+  // fast = 後面還排著兩則以上的訊息：跳過飛牌等動畫，直接畫出最新狀態，畫面才不會越播越落後
+  async function applyMessage({ state: next, events = [] }, fast = false) {
     if (!screen || !ui || !next) return;
     const session = ui;
-    const animated = events.some(event => FX[event.type] && FX[event.type].animated);
+    const skipFx = event => fast && FX[event.type] && FX[event.type].animated;
+    const animated = !fast && events.some(event => FX[event.type] && FX[event.type].animated);
     if (animated) setBusy(true);
     for (const event of events) {
       const fx = FX[event.type];
-      if (fx && fx.before) await fx.before(event, next);
+      if (fx && fx.before && !skipFx(event)) await fx.before(event, next);
       if (ui !== session) return;
     }
     render(next);
     for (const event of events) {
       const fx = FX[event.type];
-      if (fx && fx.after) await fx.after(event);
+      if (fx && fx.after && !skipFx(event)) await fx.after(event);
       if (ui !== session) return;
     }
     if (animated) {
@@ -1958,7 +1981,22 @@
   // ================================
   // 進入／離開房間
   // ================================
+  // 進房後在閒置時間預載所有牌面，第一次抽牌／出牌時才不會閃一下空白
+  let preloaded = null;
+  function preloadCards() {
+    if (preloaded) return;
+    preloaded = [];
+    const faces = ["card_back", "wild", "wild_draw4", ...P.ITEM_KEYS.map(key => `item_${key}`)];
+    P.COLORS.forEach(color => {
+      for (let n = 0; n <= 9; n += 1) faces.push(`num${n}_${color}`);
+      ["skip", "reverse", "plus2"].forEach(kind => faces.push(`${kind}_${color}`));
+    });
+    const load = () => faces.forEach(face => { const img = new Image(); img.src = `assets/${face}.svg`; preloaded.push(img); });
+    if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 3000 }); else window.setTimeout(load, 600);
+  }
+
   function enter(room, options = {}) {
+    preloadCards();
     if (!screen) {
       screen = buildScreen();
       document.body.appendChild(screen);

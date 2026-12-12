@@ -758,7 +758,7 @@
     return new Promise((resolve, reject) => {
       const listeners = new Set();
       let closed = false, room = null, priv = null, lastJson = "", lastN = null, prevHand = new Set(), ready_ = false;
-      let wasPaused = false, turnKey = "", turnAt = Date.now(), disputeKey = "", disputeAt = Date.now(), autoBusy = false, lastAuto = 0, chain = Promise.resolve();
+      let lastBeat = true, wasPaused = false, turnKey = "", turnAt = Date.now(), disputeKey = "", disputeAt = Date.now(), autoBusy = false, lastAuto = 0, chain = Promise.resolve();
       const seen = {};   // uid → { hb, at }：用「心跳數字有沒有變」判斷斷線，不受各裝置時鐘誤差影響
       const offs = [];
       const timers = [];
@@ -869,15 +869,26 @@
         return undefined;
       }
 
-      function heartbeat(connected = true) { exec(code, { type: "hb", connected }, uid).catch(() => {}); }
-      function onVisible() { heartbeat(document.visibilityState !== "hidden"); }
+      // 背景分頁已經回報過「離線」就不再重複寫入（每次心跳都會推送給房內所有人，等於多一份讀取量）
+      function heartbeat(connected = true, force = false) {
+        if (!force && !connected && !lastBeat) return;
+        lastBeat = connected;
+        exec(code, { type: "hb", connected }, uid).catch(() => {});
+      }
+      function onVisible() { heartbeat(document.visibilityState !== "hidden", true); }
 
       // 超時代打：輪到我 → 時間到馬上處理；輪到別人 → 多等幾秒（對方可能斷線了）
+      // 距離「該動作的負責人」往後數第幾位 → 每位多等 1.5 秒，第一位處理後其他人的交易就不必再送出
+      const staggerMs = ownerId => {
+        const n = room.players.length, a = idxOf(room, ownerId), b = idxOf(room, uid);
+        if (a < 0 || b < 0 || a === b) return 0;
+        return Math.max(0, ((b - a + n) % n) - 1) * 1500;
+      };
       function tick() {
-        if (closed || !room || room.phase !== "playing" || !room.table || autoBusy || room.paused || isSpec()) return;
+        if (closed || !room || room.phase !== "playing" || !room.table || autoBusy || room.paused || isSpec() || !mePlayer()) return;
         const t = room.table;
         if (t.dispute) {   // 被駁回的玩家一直沒按「收回」：時間到，任何人的畫面都會幫他收回
-          if (Date.now() - disputeAt < DISPUTE_MS || Date.now() - lastAuto < 3000) return;
+          if (Date.now() - disputeAt < DISPUTE_MS + staggerMs(t.dispute.targetId) || Date.now() - lastAuto < 3000) return;
           lastAuto = Date.now();
           autoBusy = true;
           exec(code, { type: "retract_auto", n: t.dispute.n }, uid).catch(() => {}).finally(() => { autoBusy = false; });
@@ -885,7 +896,7 @@
         }
         const mine = t.turnPlayerId === uid;
         const waited = Date.now() - turnAt;
-        if (waited < t.turnSeconds * 1000 + (mine ? 0 : GRACE_MS)) return;
+        if (waited < t.turnSeconds * 1000 + (mine ? 0 : GRACE_MS + staggerMs(t.turnPlayerId))) return;
         if (Date.now() - lastAuto < 3000) return;
         lastAuto = Date.now();
         autoBusy = true;

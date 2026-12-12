@@ -138,6 +138,12 @@
       return;
     }
 
+    // 在房間裡不需要房間列表：停止監聽，避免別間房的每次心跳都推送給你（省讀取量與重畫）
+    if (state.inRoom) {
+      if (net.stopRooms) { net.stopRooms(); net.stopRooms = null; }
+      return;
+    }
+
     if (!net.stopRooms) {
       net.stopRooms = NET.subscribeRooms(rows => { state.rooms = rows; renderRooms(); });
     }
@@ -508,11 +514,13 @@
       });
 
       state.inRoom = true;
+      syncSession();
       window.UnoRoom.enter(room, {
         playerName: state.playerName,
         transport,
         onLeave: () => {
           state.inRoom = false;
+          syncSession();
           showRoomBrowser(false);
         }
       });
@@ -779,6 +787,10 @@
 
   function renderRooms() {
     const visibleRooms = getVisibleRooms();
+    // 房間內容（名稱、人數、狀態…）和順序都沒變就不重畫（心跳寫入也會觸發列表更新）
+    const signature = JSON.stringify([state.armedDelete, state.rooms.length, visibleRooms.map(room => [room.id, room.name, room.players, room.maxPlayers, room.visibility, room.locked, room.phase, room.mine, room.owner, room.theme])]);
+    if (signature === state.roomSignature) return;
+    state.roomSignature = signature;
     dom.roomList.replaceChildren();
 
     if (visibleRooms.length === 0) {
