@@ -913,13 +913,29 @@
     }
   }
 
+  // 大廳的遊戲 iframe 沒開 allow-forms，表單 submit 會被瀏覽器靜默擋掉，所以改用按鈕 click / Enter 自行處理
+  function bindForm(form, handler) {
+    const run = event => {
+      event.preventDefault();
+      handler({ preventDefault() {}, currentTarget: form });
+    };
+
+    form.querySelector('[type="submit"]').addEventListener("click", run);
+    form.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing && event.target.tagName === "INPUT") {
+        run(event);
+      }
+    });
+    form.addEventListener("submit", event => event.preventDefault());
+  }
+
   function attachInputHandlers() {
     document.addEventListener("click", handleDocumentClick);
     document.addEventListener("keydown", handleKeyboardInput);
-    dom.createRoomForm.addEventListener("submit", handleCreateFormSubmit);
-    dom.joinRoomForm.addEventListener("submit", handleJoinFormSubmit);
-    dom.passwordForm.addEventListener("submit", handlePasswordFormSubmit);
-    dom.quickJoinForm.addEventListener("submit", handleQuickJoinSubmit);
+    bindForm(dom.createRoomForm, handleCreateFormSubmit);
+    bindForm(dom.joinRoomForm, handleJoinFormSubmit);
+    bindForm(dom.passwordForm, handlePasswordFormSubmit);
+    bindForm(dom.quickJoinForm, handleQuickJoinSubmit);
     dom.roomSearch.addEventListener("input", handleRoomSearchInput);
     dom.joinRoomCode.addEventListener("input", normalizeRoomCodeInput);
     dom.createRoomPassword.addEventListener("input", () => { dom.createRoomPassword.value = keepDigits(dom.createRoomPassword.value); });
