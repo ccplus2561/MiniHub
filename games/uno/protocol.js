@@ -79,7 +79,7 @@
   // 玩家操作 → 送給伺服器（dispatch 的 action.type）
   const ACTIONS = Object.freeze({
     JOIN: "room/join",          // { code, password?, name }   從大廳加入（目前由 game.js 處理）
-    SETTINGS: "room/settings",  // { opts }                    房主在等待中調整遊戲設定
+    SETTINGS: "room/settings",  // { opts, first }             房主在等待中調整遊戲設定；first = { mode: "random"|"seat", seat }
     LEAVE: "room/leave",        // {}                          離開房間（對局中 = 棄權）
     READY: "player/ready",      // { ready: boolean }          非房主在等待中按準備
     START: "game/start",        // {}                          房主開始遊戲

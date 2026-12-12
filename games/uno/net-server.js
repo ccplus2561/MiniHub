@@ -31,6 +31,11 @@
     const legacy = raw.items === true && !Object.values(ITEM_OPT).some(k => k in raw);
     return Object.fromEntries(OPT_KEYS.map(k => [k, legacy && Object.values(ITEM_OPT).includes(k) ? true : Boolean(raw[k])]));
   };
+  // 開局誰先出牌：random = 電腦隨機、seat = 房主指定座位（座位編號 0–9）
+  const normFirst = raw => ({
+    mode: raw && raw.mode === "seat" ? "seat" : "random",
+    seat: raw && Number.isInteger(raw.seat) && raw.seat >= 0 && raw.seat < 10 ? raw.seat : 0
+  });
   const enabledItems = room => { const o = optsOf(room); return Object.keys(ITEM_OPT).filter(k => o[ITEM_OPT[k]]); };
   const HB_MS = 25000;        // 心跳間隔
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
@@ -267,6 +272,9 @@
 
   function dealRound(ctx, resetItems) {
     const r = ctx.room;
+    // 第一回合依房主設定決定誰先出牌（預設電腦隨機）；之後的回合維持隨機。方向一律從順時針開始
+    const first = normFirst(r.first);
+    const starter = r.round === 0 && first.mode === "seat" ? r.players.find(p => p.seat === first.seat) : null;
     ctx.deck = { draw: shuffle(fullDeck()), discard: [], n: 0 };
     ctx.deckDirty = true;
     r.phase = "playing";
@@ -278,7 +286,7 @@
     const face = ctx.deck.draw.splice(k, 1)[0];
     r.table = {
       topCard: { id: `c${ctx.deck.n++}`, face }, currentColor: P.cardColor(face), direction: 1,
-      turnPlayerId: r.players[Math.floor(Math.random() * r.players.length)].id,
+      turnPlayerId: (starter || r.players[Math.floor(Math.random() * r.players.length)]).id,
       turnSeconds: TURN_SECONDS, turnStartedAt: Date.now(), drawPileCount: 0, drew: false
     };
     r.players.forEach(p => {
@@ -361,6 +369,7 @@
         if (r.hostId !== uid) return { error: "not_host", message: "只有房主可以修改設定" };
         if (r.phase !== "waiting") return null;
         r.opts = optsOf({ opts: action.opts });
+        r.first = normFirst(action.first);
         ev(ctx, { type: E.NOTICE, text: "房主更新了遊戲設定" });
         return true;
       case A.READY:
@@ -371,6 +380,7 @@
         if (!isHost) return { error: "not_host", message: "只有房主可以開始遊戲" };
         if (r.phase !== "waiting") return null;
         if (r.players.length < MIN_TO_START) return { error: "few_players", message: `至少需要 ${MIN_TO_START} 位玩家` };
+        if (normFirst(r.first).mode === "seat" && !r.players.some(p => p.seat === normFirst(r.first).seat)) return { error: "first_seat_empty", message: `指定先出牌的 ${normFirst(r.first).seat + 1} 號座位沒有人，請到設定重新選擇` };
         r.round = 0; r.totals = {}; r.wins = {}; r.swaps = {};
         dealRound(ctx, true);
         return true;
@@ -537,7 +547,7 @@
         const swaps = room.phase === "waiting" ? room.swaps || {} : {};
         return {
           version: P.VERSION,
-          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: MAX_PLAYERS, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round, opts: optsOf(room) },
+          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: MAX_PLAYERS, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round, opts: optsOf(room), first: normFirst(room.first) },
           meId: uid,
           swapIn: Object.keys(swaps).filter(f => swaps[f] && swaps[f].to === uid && room.players.some(p => p.id === f)).map(f => ({ fromId: f, at: swaps[f].at })),
           swapOut: swaps[uid] && room.players.some(p => p.id === swaps[uid].to) ? { toId: swaps[uid].to, at: swaps[uid].at } : null,

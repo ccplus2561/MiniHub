@@ -294,6 +294,7 @@
     screen.dataset.phase = inGame() ? "playing" : "waiting";
     renderHeader();
     renderSeats();
+    paintFirst();
     renderSwapState();
     renderCenter();
     renderStatus();
@@ -323,15 +324,16 @@
     seat.dataset.key = player ? player.id : "";
     const isMe = player && player.id === state.meId;
     const avatar = el("div", "seat-avatar");
+    if (Number.isInteger(meta.seatNo)) avatar.appendChild(el("span", "seat-no", String(meta.seatNo + 1)));
 
     if (player) {
       if (ui.justJoined.has(player.id)) seat.classList.add("is-new");
-      avatar.textContent = Array.from(player.name)[0] || "?";
+      avatar.appendChild(document.createTextNode(Array.from(player.name)[0] || "?"));
       if (player.id === state.room.hostId) avatar.appendChild(el("span", "seat-crown", "♛"));
       if (isMe) seat.classList.add("is-me");
       seat.title = player.name;
     } else {
-      avatar.textContent = "＋";
+      avatar.appendChild(document.createTextNode("＋"));
       seat.classList.add("is-empty");
     }
 
@@ -372,7 +374,7 @@
       for (let step = 1; step < SEAT_COUNT; step += 1) {
         const index = (mySeat + step) % SEAT_COUNT;
         const player = bySeat.get(index) || null;
-        const seat = createSeat(player, step, "is-pickable", {});
+        const seat = createSeat(player, step, "is-pickable", { seatNo: index });
         seat.dataset.seatIndex = String(index);
         seat.setAttribute("role", "button");
         seat.tabIndex = 0;
@@ -382,7 +384,7 @@
         seat.style.top = `${49 + 34 * Math.sin(rad)}%`;
         table.appendChild(seat);
       }
-      table.appendChild(createSeat(me, 0, "seat-me-slot", {}));
+      table.appendChild(createSeat(me, 0, "seat-me-slot", { seatNo: mySeat }));
       table.dataset.seats = "ring";
       ui.justJoined.clear();
       return;
@@ -435,6 +437,10 @@
     }
 
     // 別人想跟我換：跳出視窗讓我決定
+    if (inGame()) {
+      const open = screen.querySelector("[data-ov]");
+      if (!open.hidden && open.querySelector("[data-seat-swap], [data-seat-from]")) closeOverlay();
+    }
     const incoming = !inGame() && state.swapIn && state.swapIn.length ? state.swapIn[0] : null;
     if (!incoming) { ui.swapShownKey = ""; return; }
     const key = `${incoming.fromId}:${incoming.at}`;
@@ -1025,13 +1031,23 @@
       const button = hit("[data-seat-reply]");
       closeOverlay();
       dispatch({ type: A.SEAT_REPLY, fromId: button.dataset.seatFrom, accept: button.dataset.seatReply === "yes" });
+    } else if (hit("[data-first-mode]")) {
+      ui.first = { ...ui.first, mode: hit("[data-first-mode]").dataset.firstMode };
+      paintFirst();
+      dispatch({ type: A.SETTINGS, opts: { ...ui.opts }, first: { ...ui.first } });
+    } else if (hit("[data-first-seat]")) {
+      const chip = hit("[data-first-seat]");
+      if (chip.disabled) return true;
+      ui.first = { mode: "seat", seat: Number(chip.dataset.firstSeat) };
+      paintFirst();
+      dispatch({ type: A.SETTINGS, opts: { ...ui.opts }, first: { ...ui.first } });
     } else if (hit("[data-setting]")) {
       const button = hit("[data-setting]");
       const key = button.dataset.setting;
       ui.opts[key] = !ui.opts[key];
       paintSetting(button, ui.opts[key]);
       sound.tap();
-      dispatch({ type: A.SETTINGS, opts: { ...ui.opts } });
+      dispatch({ type: A.SETTINGS, opts: { ...ui.opts }, first: { ...ui.first } });
     } else if (hit("[data-play-count]")) {
       const button = hit("[data-play-count]");
       closeOverlay();
@@ -1197,8 +1213,24 @@
   function paintSetting(button, on) {
     button.setAttribute("aria-checked", String(on));
   }
+  function paintFirst() {
+    const box = screen && screen.querySelector("[data-first-box]");
+    if (!box || !ui.first) return;
+    box.querySelectorAll("[data-first-mode]").forEach(button => button.setAttribute("aria-checked", String(button.dataset.firstMode === ui.first.mode)));
+    const seats = box.querySelector("[data-first-seats]");
+    seats.hidden = ui.first.mode !== "seat";
+    const bySeat = new Map(state.players.map(player => [seatNo(player), player]));
+    seats.querySelectorAll("[data-first-seat]").forEach(chip => {
+      const index = Number(chip.dataset.firstSeat);
+      const player = bySeat.get(index);
+      chip.disabled = !player;
+      chip.setAttribute("aria-pressed", String(ui.first.mode === "seat" && ui.first.seat === index));
+      chip.querySelector("small").textContent = player ? player.name : "空位";
+    });
+  }
   function openSettings() {
     ui.opts = { ...state.room.opts };
+    ui.first = { mode: "random", seat: 0, ...(state.room.first || {}) };
     const list = el("div", "setting-list");
     const rulesCol = el("div", "setting-col");
     const itemsCol = el("div", "setting-col");
@@ -1231,6 +1263,36 @@
     SETTINGS.forEach(setting => {
       addRow(rulesCol, setting.key, setting.name, setting.desc, el("span", "setting-icon", OTHER_ICONS[setting.key] || "⚙"));
     });
+    // 開局誰先出牌
+    const box = el("section", "setting-first");
+    box.dataset.firstBox = "";
+    box.appendChild(el("p", "setting-group", "誰先出牌"));
+    const modes = el("div", "first-modes");
+    modes.setAttribute("role", "radiogroup");
+    [["random", "🎲", "電腦隨機"], ["seat", "📍", "房主指定座位"]].forEach(([key, icon, label]) => {
+      const button = el("button", "first-mode");
+      button.type = "button";
+      button.dataset.firstMode = key;
+      button.setAttribute("role", "radio");
+      button.appendChild(el("span", "first-icon", icon));
+      button.appendChild(el("b", "", label));
+      modes.appendChild(button);
+    });
+    box.appendChild(modes);
+    const seats = el("div", "first-seats");
+    seats.dataset.firstSeats = "";
+    for (let i = 0; i < SEAT_COUNT; i += 1) {
+      const chip = el("button", "first-seat");
+      chip.type = "button";
+      chip.dataset.firstSeat = String(i);
+      chip.appendChild(el("b", "", String(i + 1)));
+      chip.appendChild(el("small", "", ""));
+      seats.appendChild(chip);
+    }
+    box.appendChild(seats);
+    box.appendChild(el("p", "setting-hint", "出牌方向一開始是順時針（座位編號由小到大）。"));
+    list.appendChild(box);
+    paintFirst();
     showOverlay([overlayHead("SETTINGS", "遊戲設定", "開始遊戲前可以調整。"), list], { label: "遊戲設定", className: "is-settings" });
   }
   // 連出張數

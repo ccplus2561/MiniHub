@@ -762,3 +762,27 @@ body.is-in-room .ambient { display: none; }
 }
 .swap-pending[hidden] { display: none; }
 .swap-pending button { flex: 0 0 auto; padding: 5px 14px; border: 0; border-radius: 99px; background: var(--yellow); color: #2b1d05; font: inherit; font-weight: 800; cursor: pointer; }
+
+/* ---------- 座位編號 ---------- */
+.seat-no {
+  position: absolute; left: -6px; top: -4px; z-index: 2; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+  display: grid; place-items: center; background: rgba(20, 24, 44, .92); border: 1px solid rgba(247, 240, 220, .55);
+  color: #fff9eb; font-size: 11px; font-weight: 800; line-height: 1;
+}
+.seat.is-empty .seat-no { opacity: .75; }
+
+/* ---------- 設定：誰先出牌 ---------- */
+.setting-first { grid-column: 1 / -1; display: grid; gap: 8px; }
+.first-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.first-mode { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px; border: 1px solid rgba(247, 240, 220, .25); border-radius: 12px; background: rgba(247, 240, 220, .05); color: inherit; font: inherit; font-size: 18px; cursor: pointer; }
+.first-icon { font-size: 26px; }
+.first-mode[aria-checked="true"] { border-color: var(--yellow); background: rgba(245, 166, 35, .16); }
+.first-seats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.first-seats[hidden] { display: none; }
+.first-seat { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border: 1px solid rgba(247, 240, 220, .25); border-radius: 12px; background: rgba(247, 240, 220, .05); color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.first-seat b { font-size: 20px; }
+.first-seat small { color: var(--muted); font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.first-seat:disabled { opacity: .4; cursor: not-allowed; }
+.first-seat[aria-pressed="true"] { border-color: var(--yellow); background: rgba(245, 166, 35, .2); }
+.setting-hint { margin: 0; color: var(--muted); font-size: 14px; }
+@media (max-width: 720px) { .first-seats { grid-template-columns: repeat(5, 1fr); gap: 6px; } .first-seat small { font-size: 11px; } }
