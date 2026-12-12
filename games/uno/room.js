@@ -26,6 +26,15 @@
   const EMOJIS = ["😀", "😂", "😮", "😭", "😡", "👍", "👏", "🎉"];
   const QUICK_MESSAGES = ["快點出牌～", "好牌！", "手下留情…", "再來一局！", "GG"];
 
+  // 房主可調整的遊戲設定（預設全部關閉）
+  const SETTINGS = [
+    { key: "items", name: "道具卡", desc: "加入 +10、旋轉卡、換手卡、反彈卡" },
+    { key: "stack", name: "疊加懲罰", desc: "+2 / +4 可以一直往下接，接不了的人抽全部" },
+    { key: "multiSkip", name: "連出禁止卡", desc: "一次打出多張，依張數禁止後面的玩家" },
+    { key: "multiReverse", name: "連出迴轉卡", desc: "一次打出多張，每張各迴轉一次" },
+    { key: "noActionFinish", name: "禁止功能牌收尾", desc: "最後一張只能是數字牌" }
+  ];
+
   let screen = null;
   let state = null;        // 伺服器給的 RoomView（只讀，不在介面裡改）
   let ui = null;           // 只屬於這台裝置的畫面狀態
@@ -218,6 +227,7 @@
           </div>
         </div>
         <div class="table-tools">
+          <button class="tool-btn" type="button" data-tool="settings" aria-label="遊戲設定" hidden><span class="tool-icon" aria-hidden="true">⚙</span><span class="tool-label">設定</span></button>
           <button class="tool-btn" type="button" data-tool="emote" aria-expanded="false" aria-label="表情與快速訊息"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/><path d="M8 14.2c1 1.8 2.4 2.6 4 2.6s3-.8 4-2.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="tool-label">表情</span></button>
           <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.2" transform="rotate(-14 12 14)" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".65"/><rect x="6.5" y="4" width="11" height="14" rx="2.2" transform="rotate(12 12 11)" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 7.2l1 2.1 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3z" fill="currentColor" transform="rotate(12 12 11)"/></svg></span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
         </div>
@@ -393,7 +403,7 @@
       const { table } = state;
       const clockwise = table.direction === 1;
       status.textContent = isMyTurn() ? "輪到你了！" : `輪到 ${nameOf(table.turnPlayerId)}`;
-      hint.textContent = `${clockwise ? "順時針" : "逆時針"} ・ 牌堆剩 ${table.drawPileCount} 張`;
+      hint.textContent = `${clockwise ? "順時針" : "逆時針"} ・ 牌堆剩 ${table.drawPileCount} 張${table.pending ? ` ・ 累積 +${table.pending}` : ""}`;
     } else {
       status.textContent = state.room.phase === "gameEnd" ? "遊戲結束" : "本回合結束";
       hint.textContent = "";
@@ -406,6 +416,8 @@
     screen.querySelector("[data-room-game]").hidden = !game;
     const itemTotal = Object.values(state.items).reduce((sum, count) => sum + count, 0);
     screen.querySelector("[data-room-item-total]").textContent = String(itemTotal);
+    screen.querySelector('[data-tool="items"]').hidden = !state.room.opts.items;
+    screen.querySelector('[data-tool="settings"]').hidden = game || !isOwner();
 
     if (!game) {
       renderStartArea();
@@ -425,6 +437,7 @@
     label.classList.toggle("is-mine", myTurn);
 
     const selected = state.hand.some(card => card.id === ui.selectedId && card.playable);
+    screen.querySelector(`[data-game-action="draw"]`).textContent = state.table.pending ? `抽 ${state.table.pending} 張` : "抽牌";
     screen.querySelector(`[data-game-action="draw"]`).disabled = !myTurn || ui.busy;
     screen.querySelector(`[data-game-action="play"]`).disabled = !(myTurn && selected) || ui.busy;
     screen.querySelector(`[data-game-action="uno"]`).disabled = !isPlaying();
@@ -866,12 +879,16 @@
         const card = state.hand.find(entry => entry.id === ui.selectedId);
         if (!card) return;
         if (card.face.startsWith("wild")) dispatch({ type: UI.CHOOSE_COLOR, cardId: card.id });
+        else if (maxTogether(card) > 1) openCountPicker(card, maxTogether(card));
         else dispatch({ type: A.PLAY, cardId: card.id });
       } else if (kind === "draw") {
         dispatch({ type: A.DRAW });
       } else if (kind === "uno") {
         dispatch({ type: A.UNO });
       }
+    } else if (hit('[data-tool="settings"]')) {
+      sound.tap();
+      openSettings();
     } else if (hit("[data-tool]")) {
       dispatch(hit("[data-tool]").dataset.tool === "emote" ? { type: UI.TOGGLE_EMOTE } : { type: UI.OPEN_ITEMS });
     } else if (hit("[data-emote-send]")) {
@@ -893,6 +910,17 @@
     }
     if (hit("[data-ov-close]")) {
       closeOverlay();
+    } else if (hit("[data-setting]")) {
+      const button = hit("[data-setting]");
+      const key = button.dataset.setting;
+      ui.opts[key] = !ui.opts[key];
+      paintSetting(button, ui.opts[key]);
+      sound.tap();
+      dispatch({ type: A.SETTINGS, opts: { ...ui.opts } });
+    } else if (hit("[data-play-count]")) {
+      const button = hit("[data-play-count]");
+      closeOverlay();
+      dispatch({ type: A.PLAY, cardId: button.dataset.cardId, count: Number(button.dataset.playCount) });
     } else if (hit("[data-pick-color]")) {
       const color = hit("[data-pick-color]").dataset.pickColor;
       const wildId = ui.pendingWildId;
@@ -1057,6 +1085,44 @@
       grid,
       actions
     ], { label: "選擇顏色", className: "is-compact" });
+  }
+  // 遊戲設定（房主）
+  function paintSetting(button, on) {
+    button.setAttribute("aria-checked", String(on));
+  }
+  function openSettings() {
+    ui.opts = { ...state.room.opts };
+    const list = el("div", "setting-list");
+    SETTINGS.forEach(setting => {
+      const button = el("button", "setting-row");
+      button.type = "button";
+      button.dataset.setting = setting.key;
+      button.setAttribute("role", "switch");
+      const text = el("span", "setting-text");
+      text.appendChild(el("b", "", setting.name));
+      text.appendChild(el("small", "", setting.desc));
+      button.appendChild(text);
+      button.appendChild(el("i", "setting-switch"));
+      paintSetting(button, ui.opts[setting.key]);
+      list.appendChild(button);
+    });
+    showOverlay([overlayHead("SETTINGS", "遊戲設定", "開始遊戲前可以調整。"), list], { label: "遊戲設定", className: "is-compact" });
+  }
+  // 連出張數
+  function maxTogether(card) {
+    const symbol = P.cardSymbol(card.face);
+    const { opts } = state.room;
+    if (!((symbol === "skip" && opts.multiSkip) || (symbol === "reverse" && opts.multiReverse))) return 1;
+    const same = state.hand.filter(entry => P.cardSymbol(entry.face) === symbol).length;
+    return opts.noActionFinish && same === state.hand.length ? same - 1 : same;
+  }
+  function openCountPicker(card, max) {
+    const actions = el("div", "ov-actions is-stack");
+    for (let n = max; n >= 1; n -= 1) {
+      actions.appendChild(overlayButton(`出 ${n} 張`, n === max ? "is-primary" : "", { playCount: n, cardId: card.id }));
+    }
+    actions.appendChild(overlayButton("取消", "is-ghost", { ovClose: "" }));
+    showOverlay([overlayHead("COMBO", "要一次出幾張？", "你選的那張會放在最上面。"), actions], { label: "連出張數", className: "is-compact" });
   }
   // 2. 道具面板（可選目標）
   function openItems(pendingItem) {

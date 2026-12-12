@@ -21,6 +21,9 @@
   const MIN_PLAYERS = 2;       // 對局中少於這個人數就結束
   const MIN_TO_START = 3;      // 開始遊戲所需人數（含房主）
   const WIN_SCORE = 500;
+  // 房主可調整的遊戲設定，預設全部關閉
+  const OPT_KEYS = ["items", "stack", "multiSkip", "multiReverse", "noActionFinish"];
+  const optsOf = room => Object.fromEntries(OPT_KEYS.map(k => [k, Boolean(room.opts && room.opts[k])]));
   const HB_MS = 25000;        // 心跳間隔
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
   const GRACE_MS = 6000;      // 輪到別人且超時後，多等幾秒才代為出牌
@@ -171,7 +174,20 @@
       drawCards(ctx, targetId, count);
     }
   }
-  const canPlay = (table, face) => face.startsWith("wild") || P.cardColor(face) === table.currentColor || P.cardSymbol(face) === P.cardSymbol(table.topCard.face);
+  const isPlusCard = face => ["plus2", "wild_draw4"].includes(P.cardSymbol(face));
+  function canPlay(room, face, handSize) {
+    const table = room.table;
+    if (optsOf(room).noActionFinish && handSize === 1 && !face.startsWith("num")) return false;
+    if (table.pending) return isPlusCard(face);   // 疊加中：只能接 +2 / +4
+    return face.startsWith("wild") || P.cardColor(face) === table.currentColor || P.cardSymbol(face) === P.cardSymbol(table.topCard.face);
+  }
+  // 承受累積的懲罰
+  function takePending(ctx, uid) {
+    const t = ctx.room.table, count = t.pending, by = t.pendingBy || null;
+    t.pending = 0;
+    t.pendingBy = null;
+    penalize(ctx, uid, count, by);
+  }
 
   function setTurn(ctx, steps) {
     const r = ctx.room, t = r.table;
@@ -181,16 +197,22 @@
   }
 
   // 套用牌效果，回傳要前進幾位
-  function applyCard(ctx, uid, card, chosenColor) {
+  function applyCard(ctx, uid, card, chosenColor, count) {
     const r = ctx.room, t = r.table;
     ctx.deck.discard.push(t.topCard.face);
     ctx.deckDirty = true;
     t.topCard = { id: card.id, face: card.face };
     t.currentColor = P.cardColor(card.face) || chosenColor;
     const symbol = P.cardSymbol(card.face);
-    if (symbol === "reverse" && r.players.length > 2) { t.direction *= -1; return 1; }
-    if (symbol === "skip" || symbol === "reverse") return 2;
+    if (symbol === "reverse" && r.players.length > 2) { if (count % 2) t.direction *= -1; return 1; }
+    if (symbol === "skip" || symbol === "reverse") return count + 1;
     if (symbol === "plus2" || symbol === "wild_draw4") {
+      if (optsOf(r).stack) {
+        t.pending = (t.pending || 0) + (symbol === "plus2" ? 2 : 4);
+        t.pendingBy = uid;
+        ev(ctx, { type: E.NOTICE, text: `懲罰累積 +${t.pending}` });
+        return 1;
+      }
       const next = r.players[stepIdx(r, idxOf(r, uid), 1)].id;
       penalize(ctx, next, symbol === "plus2" ? 2 : 4, uid);
       return 2;
@@ -261,6 +283,7 @@
     r.players.splice(i, 1);
     r.memberUids = (r.memberUids || []).filter(u => u !== uid);
     ev(ctx, { type: E.PLAYER_LEFT, playerId: uid, name: pl.name });
+    if (r.table && r.table.pendingBy === uid) r.table.pendingBy = null;
     // 房主離開或房間沒人都保留房間；沒人時重置成等待中
     if (!r.players.length) {
       r.phase = "waiting"; r.round = 0; r.table = null; r.results = null; r.totals = {}; r.wins = {};
@@ -280,7 +303,8 @@
   function autoTurn(ctx, uid) {
     const r = ctx.room, t = r.table;
     if (!t || r.phase !== "playing" || t.turnPlayerId !== uid) return null;
-    if (!t.drew) drawCards(ctx, uid, 1);
+    if (t.pending) takePending(ctx, uid);
+    else if (!t.drew) drawCards(ctx, uid, 1);
     ev(ctx, { type: E.NOTICE, text: `${nameOf(r, uid)} 超過時間，自動換下一位` });
     setTurn(ctx, 1);
     return true;
@@ -290,8 +314,10 @@
   function planFor(action, uid) {
     switch (action.type) {
       case A.PLAY: case A.USE_ITEM: case A.NEXT_ROUND: return room => ({ uids: room.players.map(p => p.id), deck: action.type !== A.NEXT_ROUND });
-      case A.DRAW: case A.LEAVE: return () => ({ uids: [uid], deck: true });
-      case "auto": return () => ({ uids: [action.target], deck: true });
+      case A.LEAVE: return () => ({ uids: [uid], deck: true });
+      // 有累積懲罰時可能反彈給別人，要先讀所有人的手牌
+      case A.DRAW: return room => ({ uids: room.table && room.table.pending ? room.players.map(p => p.id) : [uid], deck: true });
+      case "auto": return room => ({ uids: room.table && room.table.pending ? room.players.map(p => p.id) : [action.target], deck: true });
       default: return () => ({});
     }
   }
@@ -307,6 +333,12 @@
     switch (action.type) {
       case "hb": me_.hb = (me_.hb || 0) + 1; me_.connected = action.connected !== false; return true;
       case A.LEAVE: return leaveRoom(ctx, uid);
+      case A.SETTINGS:
+        if (r.hostId !== uid) return { error: "not_host", message: "只有房主可以修改設定" };
+        if (r.phase !== "waiting") return null;
+        r.opts = optsOf({ opts: action.opts });
+        ev(ctx, { type: E.NOTICE, text: "房主更新了遊戲設定" });
+        return true;
       case A.READY:
         if (r.phase !== "waiting" || isHost) return null;
         me_.isReady = Boolean(action.ready);
@@ -322,22 +354,34 @@
         if (!myTurn) return { error: "not_your_turn", message: "還沒輪到你" };
         const pr = privOf(ctx, uid);
         const card = pr.hand.find(c => c.id === action.cardId);
-        if (!card || !canPlay(r.table, card.face)) return { error: "not_playable", message: "這張牌現在不能出" };
+        if (!card || !canPlay(r, card.face, pr.hand.length)) return { error: "not_playable", message: "這張牌現在不能出" };
         if (card.face.startsWith("wild") && !P.COLORS.includes(action.chosenColor)) return { error: "need_color", message: "萬用牌要先選顏色" };
-        pr.hand = pr.hand.filter(c => c !== card);
+        // 連出：同時打出多張禁止 / 迴轉，選到的那張放最上面（決定顏色）
+        const symbol = P.cardSymbol(card.face), opts = optsOf(r);
+        const count = Math.max(1, Math.floor(Number(action.count) || 1));
+        const extras = pr.hand.filter(c => c !== card && P.cardSymbol(c.face) === symbol).slice(0, count - 1);
+        if (count > 1 && (!((symbol === "skip" && opts.multiSkip) || (symbol === "reverse" && opts.multiReverse)) || extras.length !== count - 1)) return { error: "not_playable", message: "不能這樣連出" };
+        if (opts.noActionFinish && count === pr.hand.length && !card.face.startsWith("num")) return { error: "not_playable", message: "最後一張不能是功能牌" };
+        pr.hand = pr.hand.filter(c => c !== card && !extras.includes(c));
+        ctx.deck.discard.push(...extras.map(c => c.face));
+        if (count > 1) ev(ctx, { type: E.NOTICE, text: `${me_.name} 一次打出 ${count} 張${symbol === "skip" ? "禁止" : "迴轉"}` });
         touch(ctx, uid);
         if (me_.handCount !== 1) me_.saidUno = false;
         ev(ctx, { type: E.CARD_PLAYED, playerId: uid, card: { id: card.id, face: card.face }, chosenColor: action.chosenColor || null });
-        const steps = applyCard(ctx, uid, card, action.chosenColor);
-        if (!pr.hand.length) finishRound(ctx, uid); else setTurn(ctx, steps);
+        const steps = applyCard(ctx, uid, card, action.chosenColor, count);
+        if (!pr.hand.length) {
+          if (r.table.pending) takePending(ctx, r.players[stepIdx(r, idxOf(r, uid), 1)].id);
+          finishRound(ctx, uid);
+        } else setTurn(ctx, steps);
         return true;
       }
       case A.DRAW: {
         if (!myTurn) return { error: "not_your_turn", message: "還沒輪到你" };
+        if (r.table.pending) { takePending(ctx, uid); setTurn(ctx, 1); return true; }
         if (r.table.drew) { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: "略過這一手，換下一位" }); return true; }
         drawCards(ctx, uid, 1);
         const drawn = privOf(ctx, uid).hand[me_.handCount - 1];
-        if (drawn && canPlay(r.table, drawn.face)) r.table.drew = true;
+        if (drawn && canPlay(r, drawn.face, me_.handCount)) r.table.drew = true;
         else { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: "抽到的牌不能出，換下一位" }); }
         return true;
       }
@@ -348,7 +392,9 @@
         return true;
       case A.USE_ITEM: {
         if (!myTurn) return { error: "not_your_turn", message: "道具只能在輪到你時使用" };
+        if (!optsOf(r).items) return { error: "no_item", message: "本房間沒有開啟道具卡" };
         const pr = privOf(ctx, uid), key = action.itemKey;
+        if (r.table.pending && key !== "mirror_shield") return { error: "pending", message: "請先接牌或抽取累積的懲罰" };
         if (!P.ITEM_KEYS.includes(key) || !(pr.items[key] > 0)) return { error: "no_item", message: "這個道具已經用完了" };
         const needsTarget = key === "draw_ten" || key === "swap_hand";
         const target = needsTarget ? r.players.find(p => p.id === action.targetId && p.id !== uid) : null;
@@ -428,15 +474,15 @@
         const hand = room.phase === "waiting" || !priv ? [] : priv.hand;
         return {
           version: P.VERSION,
-          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: room.maxPlayers, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round },
+          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: room.maxPlayers, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round, opts: optsOf(room) },
           meId: uid,
           players: room.players.map(p => ({
             id: p.id, name: p.name, isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
             connected: p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
           })),
-          table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount } : null,
-          hand: hand.map(c => ({ id: c.id, face: c.face, playable: Boolean(myTurn && canPlay(room.table, c.face)) })),
-          items: { ...ITEM_START, ...(priv && room.phase !== "waiting" ? priv.items : {}) },
+          table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0 } : null,
+          hand: hand.map(c => ({ id: c.id, face: c.face, playable: Boolean(myTurn && canPlay(room, c.face, hand.length)) })),
+          items: optsOf(room).items ? { ...ITEM_START, ...(priv && room.phase !== "waiting" ? priv.items : {}) } : {},
           results: room.results ? clone(room.results) : null
         };
       }
