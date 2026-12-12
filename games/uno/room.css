@@ -968,3 +968,21 @@ body.is-in-room .ambient { display: none; }
   background: var(--red); border: 2px solid var(--cream);
 }
 .seat-bubble { white-space: normal; width: max-content; max-width: 170px; text-align: center; word-break: break-word; }
+
+/* 暫停 / 結束 / 規則 */
+.tool-btn.is-danger .tool-icon { color: var(--red); }
+.tool-btn[hidden] { display: none; }
+.pause-flag {
+  position: fixed; z-index: 12; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none;
+  padding: 14px 24px; border-radius: 16px; background: rgba(21, 24, 43, .95); border: 2px solid var(--yellow);
+  font-size: 18px; font-weight: 900; text-align: center; box-shadow: 0 18px 40px rgba(0, 0, 0, .5); max-width: calc(100% - 32px);
+}
+.pause-flag[hidden] { display: none; }
+.room-screen[data-paused="1"] .timer-fill { animation-play-state: paused; }
+.room-screen[data-paused="1"] .room-hand { opacity: .6; }
+.ov-card.is-rules { max-width: min(520px, calc(100% - 24px)); max-height: calc(100% - 40px); overflow-y: auto; }
+.rules-list { display: grid; gap: 6px; margin: 10px 0; }
+.rules-row { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 10px; background: rgba(247, 240, 220, .04); opacity: .55; }
+.rules-row.is-on { opacity: 1; background: rgba(245, 166, 35, .12); }
+.rules-mark { flex: none; width: 20px; text-align: center; font-weight: 900; color: var(--yellow); }
+.rules-row .setting-text { display: grid; gap: 2px; }

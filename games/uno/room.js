@@ -290,6 +290,9 @@
         <div class="table-tools">
           <button class="tool-btn" type="button" data-tool="view" aria-label="切換成上帝視角"><span class="tool-icon" aria-hidden="true">◎</span><span class="tool-label">上帝</span></button>
           <button class="tool-btn" type="button" data-tool="settings" aria-label="遊戲設定" hidden><span class="tool-icon" aria-hidden="true">⚙</span><span class="tool-label">設定</span></button>
+          <button class="tool-btn" type="button" data-tool="rules" aria-label="查看本房規則"><span class="tool-icon" aria-hidden="true">📖</span><span class="tool-label">規則</span></button>
+          <button class="tool-btn" type="button" data-tool="pause" aria-label="暫停遊戲" hidden><span class="tool-icon" aria-hidden="true" data-pause-icon>⏸</span><span class="tool-label" data-pause-label>暫停</span></button>
+          <button class="tool-btn is-danger" type="button" data-tool="end" aria-label="結束遊戲" hidden><span class="tool-icon" aria-hidden="true">⏹</span><span class="tool-label">結束</span></button>
           <button class="tool-btn" type="button" data-tool="emote" aria-expanded="false" aria-label="表情與快速訊息"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/><path d="M8 14.2c1 1.8 2.4 2.6 4 2.6s3-.8 4-2.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="tool-label">表情</span></button>
           <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.2" transform="rotate(-14 12 14)" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".65"/><rect x="6.5" y="4" width="11" height="14" rx="2.2" transform="rotate(12 12 11)" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 7.2l1 2.1 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3z" fill="currentColor" transform="rotate(12 12 11)"/></svg></span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
         </div>
@@ -327,6 +330,7 @@
       </footer>
 
       <div class="turn-banner" data-turn-banner aria-hidden="true" hidden><span>輪到你了！</span></div>
+      <div class="pause-flag" data-pause-flag hidden role="status">⏸ 遊戲暫停中，等房主按「繼續」</div>
       <div class="myturn-flag" data-myturn-flag hidden aria-live="polite">👉 輪到你出牌了！</div>
       <div class="sort-pop" data-sort-pop hidden role="menu" aria-label="整理手牌">
         <button type="button" role="menuitem" data-sort="color">依顏色</button>
@@ -576,6 +580,14 @@
     screen.querySelector("[data-room-item-total]").textContent = String(itemTotal);
     screen.querySelector('[data-tool="items"]').hidden = !Object.keys(state.items).length;
     screen.querySelector('[data-tool="settings"]').hidden = game || !isOwner();
+    const paused = Boolean(state.room.paused) && isPlaying();
+    const hostInGame = isHost() && isPlaying();
+    screen.querySelector('[data-tool="pause"]').hidden = !hostInGame;
+    screen.querySelector('[data-tool="end"]').hidden = !(isHost() && (isPlaying() || state.room.phase === "roundEnd"));
+    screen.querySelector("[data-pause-icon]").textContent = paused ? "▶" : "⏸";
+    screen.querySelector("[data-pause-label]").textContent = paused ? "繼續" : "暫停";
+    screen.querySelector("[data-pause-flag]").hidden = !paused;
+    screen.dataset.paused = paused ? "1" : "0";
 
     if (!game) {
       renderStartArea();
@@ -609,7 +621,7 @@
     screen.querySelector(`[data-game-action="uno"]`).disabled = !isPlaying();
     screen.querySelectorAll("[data-judge-action=\"reject\"], [data-judge-action=\"catch\"]").forEach(node => { node.disabled = !isPlaying(); });
     const flag = screen.querySelector("[data-myturn-flag]");
-    flag.hidden = !(myTurn && !state.table.dispute);
+    flag.hidden = !(myTurn && !state.table.dispute && !state.room.paused);
     screen.dataset.myturn = myTurn ? "1" : "0";
     if (!document.hidden) document.title = myTurn ? "▶ 輪到你了！多人UNO" : "多人UNO";
   }
@@ -1267,6 +1279,15 @@
       } else if (kind === "uno") {
         dispatch({ type: A.UNO });
       }
+    } else if (hit('[data-tool="rules"]')) {
+      sound.tap();
+      openRules();
+    } else if (hit('[data-tool="pause"]')) {
+      sound.tap();
+      dispatch({ type: A.PAUSE, pause: !state.room.paused });
+    } else if (hit('[data-tool="end"]')) {
+      sound.tap();
+      requestEnd();
     } else if (hit('[data-tool="view"]')) {
       toggleView();
     } else if (hit('[data-tool="settings"]')) {
@@ -1348,6 +1369,9 @@
       dispatch({ type: A.USE_ITEM, itemKey: button.dataset.itemKey, targetId: button.dataset.itemTarget });
     } else if (hit("[data-items-back]")) {
       dispatch({ type: UI.OPEN_ITEMS });
+    } else if (hit("[data-confirm-end]")) {
+      closeOverlay();
+      dispatch({ type: A.END });
     } else if (hit("[data-confirm-leave]")) {
       closeOverlay();
       dispatch({ type: A.LEAVE });
@@ -1739,6 +1763,48 @@
     actions.appendChild(overlayButton("留下來", "is-ghost", { ovClose: "" }));
     actions.appendChild(overlayButton("離開房間", "is-danger", { confirmLeave: "" }));
     showOverlay([overlayHead("LEAVE", "要離開房間嗎？", intro), actions], { label: "離開房間確認", className: "is-compact" });
+  }
+
+  // 結束遊戲確認（房主）
+  function requestEnd() {
+    const actions = el("div", "ov-actions");
+    actions.appendChild(overlayButton("繼續玩", "is-ghost", { ovClose: "" }));
+    actions.appendChild(overlayButton("結束遊戲", "is-danger", { confirmEnd: "" }));
+    showOverlay([overlayHead("END", "要結束遊戲嗎？", "會依目前的累計總分結算；如果還沒有人得分，就直接回到等待室。"), actions], { label: "結束遊戲確認", className: "is-compact" });
+  }
+
+  // 查看本房規則：房主設定的玩法、時間與裁判規則
+  function openRules() {
+    const opts = state.room.opts || {};
+    const first = state.room.first || { mode: "random", seat: 0 };
+    const seconds = (state.table && state.table.turnSeconds) || 30;
+    const list = el("div", "rules-list");
+    const group = text => list.appendChild(el("p", "setting-group", text));
+    const row = (on, name, desc) => {
+      const item = el("div", `rules-row${on ? " is-on" : ""}`);
+      item.appendChild(el("span", "rules-mark", on ? "✔" : "—"));
+      const text = el("span", "setting-text");
+      text.appendChild(el("b", "", name));
+      if (desc) text.appendChild(el("small", "", desc));
+      item.appendChild(text);
+      list.appendChild(item);
+    };
+    group("房主開啟的出牌規則");
+    SETTINGS.forEach(setting => row(Boolean(opts[setting.key]), setting.name, setting.desc));
+    group("道具卡");
+    ITEMS.forEach(item => row(Boolean(opts[ITEM_OPT[item.key]]), item.name, ITEM_SETTING_DESC[item.key]));
+    group("開局");
+    row(true, first.mode === "seat" ? `${Number(first.seat) + 1} 號座位先出牌` : "隨機決定誰先出牌", "");
+    group("時間");
+    row(true, `每手 ${seconds} 秒`, "超時會自動抽牌並換下一位");
+    group("裁判規則（人人都是裁判）");
+    row(true, "駁回出牌", "下一位玩家出手前，任何人可按「駁回」；被駁回的人按「收回」把牌拿回手上");
+    row(true, "抓 UNO", "有人剩 1 張卻沒喊 UNO，下一位出手前被抓到要抽 2 張；他有喊卻被亂抓，抓的人抽 2 張");
+    if (isHost()) group("你是房主：可用「暫停」「結束」按鈕控制遊戲");
+    const actions = el("div", "ov-actions");
+    actions.appendChild(overlayButton("知道了", "is-primary", { ovClose: "", autofocus: "" }));
+    actions.querySelector("button").setAttribute("data-autofocus", "");
+    showOverlay([overlayHead("RULES", "本房規則", `房主：${state.room.hostName || nameOf(state.room.hostId) || ""}`), list, actions], { label: "本房規則", className: "is-rules" });
   }
 
   // 5. 房主移交提示

@@ -50,6 +50,8 @@
    * @property {number}  turnSeconds      每回合秒數
    * @property {number}  turnStartedAt    這一手開始的時間（毫秒 timestamp），之後用來對齊倒數
    * @property {number}  drawPileCount    牌堆剩幾張
+   * @property {{by:string, face:string}|null} lastPlay  剛出的牌（下一位玩家出手前，其他人可以駁回／抓 UNO）
+   * @property {{targetId:string, byId:string, startedAt:number, seconds:number}|null} dispute  有人駁回時：等 targetId 按「收回」，逾時自動收回
    *
    * @typedef {Object} ResultRow
    * @property {string}  playerId
@@ -83,9 +85,14 @@
     LEAVE: "room/leave",        // {}                          離開房間（對局中 = 棄權）
     READY: "player/ready",      // { ready: boolean }          非房主在等待中按準備
     START: "game/start",        // {}                          房主開始遊戲
+    PAUSE: "game/pause",        // { pause: boolean }         房主暫停／繼續遊戲（暫停時不能出牌，倒數也不會走）
+    END: "game/end",            // {}                          房主結束遊戲（有人得分 = 依目前總分結算；還沒人得分 = 回等待室）
     PLAY: "card/play",          // { cardId, chosenColor? }    出牌；萬用牌要帶 chosenColor
     DRAW: "card/draw",          // {}                          抽一張
     UNO: "uno/call",            // {}                          喊 UNO
+    CATCH: "uno/catch",         // { targetId }                裁判：抓某位玩家沒喊 UNO（抓到對方抽 2 張；他有喊 = 亂抓，抓的人抽 2 張）
+    REJECT: "judge/reject",     // {}                          裁判：駁回剛出的那張牌
+    RETRACT: "judge/retract",   // {}                          被駁回的玩家按「收回」，把牌收回手上、輪回自己
     USE_ITEM: "item/use",       // { itemKey, targetId? }      使用道具；需要目標的帶 targetId
     CHAT: "chat/send",          // { text }                    表情或快速訊息
     NEXT_ROUND: "round/next",   // {}                          回合結算後進下一回合（房主）
@@ -115,6 +122,9 @@
     CARD_PLAYED: "card_played",       // { playerId, card, chosenColor? }
     CARD_DRAWN: "card_drawn",         // { playerId, count, cards? }  cards 只會給抽牌的本人
     UNO_CALLED: "uno_called",         // { playerId }
+    UNO_CAUGHT: "uno_caught",         // { targetId, byId, ok }  ok = true 抓到；false = 亂抓
+    REJECTED: "card_rejected",        // { targetId, byId }  出牌被駁回
+    RETRACTED: "card_retracted",      // { playerId }  被駁回的玩家收回了牌
     ITEM_USED: "item_used",           // { playerId, targetId?, itemKey }
     CHAT: "chat",                     // { playerId, text }
     SEAT_SWAPPED: "seat_swapped",     // { fromId, toId }  兩人交換了座位

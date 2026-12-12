@@ -325,6 +325,28 @@
       }))
     };
     r.phase = kind === "game" ? "gameEnd" : "roundEnd";
+    r.paused = false;
+  }
+  // 房主結束遊戲：有人得過分 → 依目前總分結算；還沒有人得分 → 直接回等待室
+  function endGame(ctx) {
+    const r = ctx.room;
+    r.paused = false;
+    if (r.table) { r.table.lastPlay = null; r.table.dispute = null; }
+    r.totals = r.totals || {}; r.wins = r.wins || {};
+    if (!Object.values(r.totals).some(v => v > 0)) {
+      r.phase = "waiting"; r.round = 0; r.table = null; r.results = null; r.totals = {}; r.wins = {};
+      r.players.forEach(p => { p.handCount = 0; p.saidUno = false; p.isReady = false; p.hv = (p.hv || 0) + 1; ctx.priv[p.id] = null; ctx.dirty.add(p.id); });
+      ev(ctx, { type: E.NOTICE, text: "房主結束了遊戲，回到等待室" });
+      return true;
+    }
+    const ordered = [...r.players].sort((a, b) => (r.totals[b.id] || 0) - (r.totals[a.id] || 0));
+    r.results = {
+      kind: "game", round: r.round, winnerId: ordered[0].id,
+      rows: ordered.map((p, i) => ({ playerId: p.id, rank: i + 1, cardsLeft: p.handCount || 0, roundScore: 0, totalScore: r.totals[p.id] || 0, wins: r.wins[p.id] || 0 }))
+    };
+    r.phase = "gameEnd";
+    ev(ctx, { type: E.NOTICE, text: "房主結束了遊戲，依目前總分結算" });
+    return true;
   }
 
   function dealRound(ctx, resetItems) {
@@ -335,6 +357,7 @@
     ctx.deck = buildDeck(r);
     ctx.deckDirty = true;
     r.phase = "playing";
+    r.paused = false;
     r.round += 1;
     r.results = null;
     // 開局桌上的牌：強制只能是數字牌（從牌堆裡隨機挑一張，不會被發進任何人手裡）
@@ -466,6 +489,10 @@
     const isHost = starterOf(r) === uid;
     const myTurn = r.phase === "playing" && r.table && r.table.turnPlayerId === uid;
 
+    // 暫停中：不能出牌、抽牌、用道具、駁回、抓 UNO，也不會超時代打
+    if (r.paused && [A.PLAY, A.DRAW, A.USE_ITEM, A.CATCH, A.REJECT, A.RETRACT].includes(action.type)) return { error: "paused", message: "房主暫停了遊戲" };
+    if (r.paused && (action.type === "auto" || action.type === "retract_auto")) return null;
+
     switch (action.type) {
       case "hb": me_.hb = (me_.hb || 0) + 1; me_.connected = action.connected !== false; return true;
       case A.LEAVE: return leaveRoom(ctx, uid);
@@ -487,6 +514,20 @@
         if (normFirst(r.first).mode === "seat" && !r.players.some(p => p.seat === normFirst(r.first).seat)) return { error: "first_seat_empty", message: `指定先出牌的 ${normFirst(r.first).seat + 1} 號座位沒有人，請到設定重新選擇` };
         r.round = 0; r.totals = {}; r.wins = {}; r.swaps = {};
         return dealRound(ctx, true);
+      case A.PAUSE: {
+        if (!isHost) return { error: "not_host", message: "只有房主可以暫停遊戲" };
+        if (r.phase !== "playing" || !r.table) return null;
+        const pause = Boolean(action.pause);
+        if (pause === Boolean(r.paused)) return null;
+        r.paused = pause;
+        if (!pause) r.table.turnStartedAt = Date.now();   // 繼續：這一手重新倒數
+        ev(ctx, { type: E.NOTICE, text: pause ? "房主暫停了遊戲" : "房主繼續了遊戲" });
+        return true;
+      }
+      case A.END:
+        if (!isHost) return { error: "not_host", message: "只有房主可以結束遊戲" };
+        if (r.phase !== "playing" && r.phase !== "roundEnd") return null;
+        return endGame(ctx);
       case A.SEAT_MOVE: {
         if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能換座位" };
         const seat = Number(action.seat);
@@ -673,7 +714,7 @@
     return new Promise((resolve, reject) => {
       const listeners = new Set();
       let closed = false, room = null, priv = null, lastJson = "", lastN = null, prevHand = new Set(), ready_ = false;
-      let turnKey = "", turnAt = Date.now(), disputeKey = "", disputeAt = Date.now(), autoBusy = false, lastAuto = 0, chain = Promise.resolve();
+      let wasPaused = false, turnKey = "", turnAt = Date.now(), disputeKey = "", disputeAt = Date.now(), autoBusy = false, lastAuto = 0, chain = Promise.resolve();
       const seen = {};   // uid → { hb, at }：用「心跳數字有沒有變」判斷斷線，不受各裝置時鐘誤差影響
       const offs = [];
       const timers = [];
@@ -695,7 +736,7 @@
         const swaps = room.phase === "waiting" ? room.swaps || {} : {};
         return {
           version: P.VERSION,
-          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: MAX_PLAYERS, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round, opts: optsOf(room), first: normFirst(room.first) },
+          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: MAX_PLAYERS, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, paused: Boolean(room.paused), round: room.round, opts: optsOf(room), first: normFirst(room.first) },
           meId: uid,
           swapIn: Object.keys(swaps).filter(f => swaps[f] && swaps[f].to === uid && room.players.some(p => p.id === f)).map(f => ({ fromId: f, at: swaps[f].at })),
           swapOut: swaps[uid] && room.players.some(p => p.id === swaps[uid].to) ? { toId: swaps[uid].to, at: swaps[uid].at } : null,
@@ -748,6 +789,7 @@
         if (key !== turnKey) { turnKey = key; turnAt = now; }
         const dKey = room.table && room.table.dispute ? String(room.table.dispute.n) : "";
         if (dKey !== disputeKey) { disputeKey = dKey; disputeAt = now; }
+        if (Boolean(room.paused) !== wasPaused) { wasPaused = Boolean(room.paused); disputeAt = now; }
         sync();
       }
       function onPriv(next) { if (closed) return; priv = next; sync(); }
@@ -784,7 +826,7 @@
 
       // 超時代打：輪到我 → 時間到馬上處理；輪到別人 → 多等幾秒（對方可能斷線了）
       function tick() {
-        if (closed || !room || room.phase !== "playing" || !room.table || autoBusy) return;
+        if (closed || !room || room.phase !== "playing" || !room.table || autoBusy || room.paused) return;
         const t = room.table;
         if (t.dispute) {   // 被駁回的玩家一直沒按「收回」：時間到，任何人的畫面都會幫他收回
           if (Date.now() - disputeAt < DISPUTE_MS || Date.now() - lastAuto < 3000) return;
