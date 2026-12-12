@@ -639,7 +639,7 @@
         return true;
       }
       case A.CHAT:
-        ev(ctx, { type: E.CHAT, playerId: uid, text: String(action.text || "").slice(0, 40) });
+        ev(ctx, { type: E.CHAT, playerId: uid, text: String(action.text || "").slice(0, 60) });
         return true;
       case A.NEXT_ROUND:
         if (r.phase !== "roundEnd") return null;

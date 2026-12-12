@@ -99,6 +99,7 @@
       handRound: 0,
       sortMode: "number",   // 下一次按「整理」要用的方式：color = 依顏色、number = 依數字
       suppressClickAt: 0,
+      chatLog: [],          // 這次進房後收到的聊天訊息
       bubbles: {}           // playerId → { text, timer }
     };
   }
@@ -254,9 +255,20 @@
       <div class="room-table-wrap">
         <div class="room-table" data-room-table>
           <div class="table-felt" aria-hidden="true"></div>
+          <div class="dir-orbit" data-dir-orbit aria-hidden="true">
+            <svg viewBox="0 0 200 200" focusable="false">
+              <circle cx="100" cy="100" r="86" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="6 14" stroke-linecap="round" opacity=".55"/>
+              <g fill="currentColor">
+                <path id="dir-arrow" d="M100 8 l-13 -9 v18 z" transform="translate(13 6)"/>
+                <use href="#dir-arrow" transform="rotate(90 100 100)"/>
+                <use href="#dir-arrow" transform="rotate(180 100 100)"/>
+                <use href="#dir-arrow" transform="rotate(270 100 100)"/>
+              </g>
+            </svg>
+          </div>
           <div class="table-center">
             <div class="pile-row">
-              <div class="pile"><div class="pile-slot draw-pile" aria-hidden="true"><img src="assets/card_back.svg" alt=""><img src="assets/card_back.svg" alt=""><img src="assets/card_back.svg" alt=""></div><span data-room-draw-label>牌堆</span></div>
+              <div class="pile"><div class="pile-slot draw-pile" data-draw-pile role="button" tabindex="0" aria-label="抽牌（點牌堆抽一張）"><img src="assets/card_back.svg" alt=""><img src="assets/card_back.svg" alt=""><img src="assets/card_back.svg" alt=""></div><span data-room-draw-label>牌堆</span><div class="pile-badge" data-pile-badge hidden></div></div>
               <div class="direction-ring" data-room-direction title="出牌方向" aria-label="出牌方向：順時針">↻</div>
               <div class="pile"><div class="pile-slot discard-slot" data-room-discard aria-hidden="true">✦<img class="discard-top" data-room-discard-img alt="" hidden></div><span>棄牌堆</span><span class="color-chip" data-room-color><i></i><span></span></span></div>
             </div>
@@ -284,6 +296,11 @@
         <div class="emote-pop" data-emote-pop hidden>
           <div class="emote-grid" data-emote-grid></div>
           <div class="quick-list" data-quick-list></div>
+          <div class="chat-log" data-chat-log aria-live="polite"></div>
+          <form class="chat-form" data-chat-form autocomplete="off">
+            <input class="chat-input" data-chat-input type="text" maxlength="60" placeholder="輸入訊息，按 Enter 送出" aria-label="聊天訊息">
+            <button class="chat-send" type="submit">送出</button>
+          </form>
         </div>
       </div>
 
@@ -299,7 +316,6 @@
           </div>
           <div class="game-buttons">
             <button class="room-action is-sort" type="button" data-game-action="sort" title="自動整理手牌">整理</button>
-            <button class="room-action" type="button" data-game-action="draw">抽牌</button>
             <button class="room-action is-play" type="button" data-game-action="play">出牌</button>
             <button class="room-action is-uno" type="button" data-game-action="uno">UNO!</button>
           </div>
@@ -524,6 +540,9 @@
     direction.textContent = clockwise ? "↻" : "↺";
     direction.setAttribute("aria-label", `出牌方向：${clockwise ? "順時針" : "逆時針"}`);
     direction.classList.toggle("is-ccw", !clockwise);
+    const orbit = screen.querySelector("[data-dir-orbit]");
+    orbit.classList.toggle("is-ccw", !clockwise);
+    orbit.hidden = !isPlaying();
     screen.querySelector("[data-room-draw-label]").textContent = table ? `牌堆 ${table.drawPileCount}` : "牌堆";
   }
 
@@ -579,9 +598,14 @@
     label.classList.toggle("is-mine", myTurn);
 
     const selected = state.hand.some(card => card.id === ui.selectedId && card.playable);
-    screen.querySelector(`[data-game-action="draw"]`).textContent = state.table.pending ? `抽 ${state.table.pending} 張` : "抽牌";
-    screen.querySelector(`[data-game-action="draw"]`).disabled = !myTurn || ui.busy;
-    screen.querySelector(`[data-game-action="play"]`).disabled = !(myTurn && selected) || ui.busy;
+    const pile = screen.querySelector("[data-draw-pile]");
+    const badge = screen.querySelector("[data-pile-badge]");
+    pile.classList.toggle("is-ready", myTurn && !ui.busy);
+    pile.setAttribute("aria-label", state.table.pending ? `抽 ${state.table.pending} 張` : "抽牌（點牌堆抽一張）");
+    badge.hidden = !isPlaying();
+    badge.textContent = state.table.pending ? `點我抽 ${state.table.pending} 張` : (myTurn ? "點牌堆抽牌" : `${state.table.drawPileCount} 張`);
+    badge.classList.toggle("is-pending", Boolean(state.table.pending));
+    badge.classList.toggle("is-mine", myTurn);    screen.querySelector(`[data-game-action="play"]`).disabled = !(myTurn && selected) || ui.busy;
     screen.querySelector(`[data-game-action="uno"]`).disabled = !isPlaying();
     screen.querySelectorAll("[data-judge-action=\"reject\"], [data-judge-action=\"catch\"]").forEach(node => { node.disabled = !isPlaying(); });
     const flag = screen.querySelector("[data-myturn-flag]");
@@ -856,7 +880,7 @@
       if (!ui) return;
       delete ui.bubbles[playerId];
       applyBubbles();
-    }, 2800);
+    }, 2800 + Math.min(4000, Array.from(text).length * 90));
     ui.bubbles[playerId] = { text, timer };
     applyBubbles();
     if (text === "UNO!") sound.uno(); else sound.emote();
@@ -1047,7 +1071,7 @@
         showNotice(`${displayName(event.playerId)} 收回了出牌，重新輪到${event.playerId === state.meId ? "你" : "他"}`);
       }
     },
-    [E.CHAT]: { after: event => showBubble(event.playerId, event.text) },
+    [E.CHAT]: { after: event => { showBubble(event.playerId, event.text); addChatLog(event); } },
     [E.ITEM_USED]: {
       after: event => {
         const item = ITEMS.find(entry => entry.key === event.itemKey);
@@ -1135,7 +1159,7 @@
     if ((type === A.PLAY || type === A.DRAW) && (!isMyTurn() || ui.busy)) return;
     if (type === A.PLAY) ui.selectedId = null;
     if (type === A.READY || type === A.START || type === A.NEXT_ROUND || type === A.RESTART) sound.tap();
-    if (type === A.CHAT) closeEmote();
+    if (type === A.CHAT && !action.keep) closeEmote();
 
     transport.send(action);
     if (type === A.LEAVE) leave();
@@ -1205,6 +1229,10 @@
     } else if (hit(".hand-card")) {
       if (Date.now() - ui.suppressClickAt < 350) return;
       if (isPlaying()) dispatch({ type: UI.SELECT_CARD, cardId: hit(".hand-card").dataset.cardId });
+    } else if (hit("[data-draw-pile]")) {
+      if (!isPlaying()) return;
+      if (!isMyTurn()) { sound.error(); showNotice("還沒輪到你"); return; }
+      dispatch({ type: A.DRAW });
     } else if (hit("[data-judge-action]")) {
       const button = hit("[data-judge-action]");
       const kind = button.dataset.judgeAction;
@@ -1649,11 +1677,45 @@
       list.appendChild(button);
     });
   }
+  function addChatLog(event) {
+    ui.chatLog.push({ playerId: event.playerId, name: nameOf(event.playerId) || "玩家", text: event.text });
+    ui.chatLog = ui.chatLog.slice(-40);
+    const pop = screen.querySelector("[data-emote-pop]");
+    if (pop.hidden && event.playerId !== state.meId && !EMOJIS.includes(event.text)) screen.querySelector('[data-tool="emote"]').classList.add("has-unread");
+    renderChatLog();
+  }
+  function renderChatLog() {
+    const log = screen.querySelector("[data-chat-log]");
+    log.textContent = "";
+    ui.chatLog.forEach(entry => {
+      const row = el("div", `chat-row${entry.playerId === state.meId ? " is-mine" : ""}`);
+      row.appendChild(el("b", "", entry.playerId === state.meId ? "你" : entry.name));
+      row.appendChild(el("span", "", entry.text));
+      log.appendChild(row);
+    });
+    log.hidden = !ui.chatLog.length;
+    log.scrollTop = log.scrollHeight;
+  }
+  function submitChat(event) {
+    const form = event.target.closest && event.target.closest("[data-chat-form]");
+    if (!form) return;
+    event.preventDefault();
+    const input = form.querySelector("[data-chat-input]");
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    dispatch({ type: A.CHAT, text, keep: true });
+    input.focus({ preventScroll: true });
+  }
   function toggleEmote() {
     const pop = screen.querySelector("[data-emote-pop]");
     const open = pop.hidden;
     pop.hidden = !open;
     screen.querySelector('[data-tool="emote"]').setAttribute("aria-expanded", String(open));
+    if (open) {
+      screen.querySelector('[data-tool="emote"]').classList.remove("has-unread");
+      renderChatLog();
+    }
   }
   function closeEmote() {
     if (!screen) return;
@@ -1765,6 +1827,9 @@
       } else {
         closeEmote();
       }
+    } else if ((event.key === "Enter" || event.key === " ") && backdrop.hidden && event.target.closest && event.target.closest("[data-draw-pile]")) {
+      event.preventDefault();
+      event.target.closest("[data-draw-pile]").click();
     } else if ((event.key === "Enter" || event.key === " ") && backdrop.hidden && event.target.closest && event.target.closest(".seat[data-seat-index]")) {
       event.preventDefault();
       event.target.closest(".seat[data-seat-index]").click();
@@ -1788,6 +1853,7 @@
       screen = buildScreen();
       document.body.appendChild(screen);
       screen.addEventListener("click", handleClick);
+      screen.addEventListener("submit", submitChat);
       window.addEventListener("resize", layoutHand);
       if (typeof compactHandQuery.addEventListener === "function") {
         compactHandQuery.addEventListener("change", () => { if (state && ui) renderHand(); });

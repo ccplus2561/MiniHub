@@ -915,3 +915,56 @@ body.is-in-room .ambient { display: none; }
 .room-screen[data-myturn="1"] .room-actions { box-shadow: inset 0 3px 0 var(--yellow), 0 -8px 24px rgba(245, 166, 35, .35); }
 .room-screen[data-myturn="1"] .room-hand { outline: 2px solid rgba(245, 166, 35, .7); outline-offset: -2px; border-radius: 12px; }
 @media (prefers-reduced-motion: reduce) { .myturn-flag { animation: none; } }
+
+/* 點牌堆抽牌 */
+.pile { position: relative; }
+.draw-pile { cursor: pointer; transition: transform .15s ease; }
+.draw-pile:active { transform: scale(.94); }
+.draw-pile:focus-visible { outline: 2px solid var(--yellow); outline-offset: 4px; }
+.draw-pile.is-ready { animation: pile-pulse 1.1s ease-in-out infinite; filter: drop-shadow(0 0 10px rgba(245, 166, 35, .85)); }
+@keyframes pile-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+.pile-badge {
+  position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  padding: 3px 10px; border-radius: 999px; background: rgba(21, 24, 43, .85); border: 1px solid rgba(247, 240, 220, .35);
+  font-size: 12px; font-weight: 900; color: var(--cream);
+}
+.pile-badge[hidden] { display: none; }
+.pile-badge.is-mine { background: var(--yellow); color: #2b1d05; border-color: var(--cream); }
+.pile-badge.is-pending { background: var(--red); color: #fff; border-color: var(--cream); }
+
+/* 桌面出牌方向箭頭 */
+.dir-orbit {
+  position: absolute; left: 50%; top: 49%; width: min(62%, 420px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  pointer-events: none; color: var(--yellow); opacity: .85;
+}
+.dir-orbit[hidden] { display: none; }
+.dir-orbit svg { width: 100%; height: 100%; animation: orbit-spin 14s linear infinite; }
+.dir-orbit.is-ccw { transform: translate(-50%, -50%) scaleX(-1); }
+@keyframes orbit-spin { to { transform: rotate(360deg); } }
+.room-table > .seat, .room-table > .table-center { z-index: 2; }
+@media (prefers-reduced-motion: reduce) { .dir-orbit svg, .draw-pile.is-ready { animation: none; } }
+
+/* 聊天 */
+.emote-pop { width: min(300px, calc(100% - 20px)); }
+.chat-log {
+  display: grid; gap: 4px; margin-top: 10px; padding: 8px; max-height: 150px; overflow-y: auto; border-radius: 10px;
+  background: rgba(247, 240, 220, .05); font-size: 13px;
+}
+.chat-log[hidden] { display: none; }
+.chat-row { display: flex; gap: 6px; line-height: 1.35; word-break: break-word; }
+.chat-row b { flex: none; color: var(--yellow); }
+.chat-row.is-mine b { color: #7fd8e6; }
+.chat-form { display: flex; gap: 6px; margin-top: 10px; }
+.chat-input {
+  flex: 1; min-width: 0; min-height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(247, 240, 220, .35);
+  background: rgba(247, 240, 220, .08); color: var(--cream); font-size: 14px;
+}
+.chat-send {
+  flex: none; min-height: 38px; padding: 0 14px; border-radius: 10px; border: none; background: var(--yellow);
+  color: #2b1d05; font-weight: 900; cursor: pointer;
+}
+.tool-btn.has-unread::after {
+  content: ""; position: absolute; top: 4px; right: 4px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--red); border: 2px solid var(--cream);
+}
+.seat-bubble { white-space: normal; width: max-content; max-width: 170px; text-align: center; word-break: break-word; }
