@@ -64,6 +64,10 @@
     passwordModal: $("password-modal"),
     resumeModal: $("resume-modal"),
     resumeIntro: $("resume-modal-intro"),
+    resumeName: $("resume-room-name"),
+    resumePhase: $("resume-phase"),
+    resumeCode: $("resume-room-code"),
+    resumePlayers: $("resume-room-players"),
     passwordForm: $("join-password-form"),
     passwordInput: $("join-room-password"),
     passwordIntro: $("password-modal-intro"),
@@ -149,7 +153,12 @@
   function offerResume(room) {
     net.resume = room;
     openModal("resume");
-    dom.resumeIntro.textContent = `你還在「${room.name}」房間裡（${PHASE_LABELS[room.phase] || "進行中"}），要回去嗎？`;
+    dom.resumeIntro.textContent = room.phase === "waiting" ? "你還在這個房間裡，要回去嗎？" : "這個房間的遊戲還在進行，要回去嗎？";
+    dom.resumeName.textContent = room.name;
+    dom.resumePhase.textContent = PHASE_LABELS[room.phase] || "進行中";
+    dom.resumePhase.dataset.phase = room.phase || "";
+    dom.resumeCode.textContent = room.code || "";
+    dom.resumePlayers.textContent = `${room.players}/${room.maxPlayers} 人`;
   }
 
   async function resumeRoom() {

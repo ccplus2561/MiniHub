@@ -622,3 +622,30 @@ input#create-room-password.big-code, input#join-room-password.big-code { padding
 .room-delete-button { margin: -8px 16px 14px; height: 34px; border: 1px solid rgba(226, 62, 87, .6); border-radius: 8px; background: transparent; color: #ff8a9c; font-size: 13px; font-weight: 750; cursor: pointer; }
 .room-delete-button.is-armed { background: #e23e57; color: #fff; }
 #resume-modal-intro, #password-modal-intro, .toast { overflow-wrap: anywhere; }
+
+/* ---------- 回到房間 視窗 ---------- */
+.resume-card { text-align: left; }
+.resume-icon {
+  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; font-size: 28px;
+  background: linear-gradient(135deg, var(--red), #ff8a5c); box-shadow: 0 10px 24px rgba(226, 62, 87, .35);
+}
+.resume-card h2 { margin-top: 16px; }
+.resume-room {
+  display: grid; gap: 10px; margin: 0 0 20px; padding: 14px 16px; border-radius: 14px;
+  background: rgba(247, 240, 220, .06); border: 1px solid rgba(247, 240, 220, .2);
+}
+.resume-room-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.resume-room-top strong { min-width: 0; font-size: 20px; color: var(--cream); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-phase { flex: 0 0 auto; padding: 3px 11px; border-radius: 99px; font-size: 13px; font-weight: 800; background: rgba(247, 240, 220, .14); color: var(--cream); }
+.resume-phase[data-phase="waiting"] { background: rgba(42, 138, 86, .3); color: #8be0b0; }
+.resume-phase[data-phase="playing"] { background: rgba(245, 166, 35, .25); color: #ffcf7a; }
+.resume-room-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 14px; }
+.resume-room-meta b { margin-left: 8px; color: var(--cream); font-size: 15px; letter-spacing: .04em; }
+.resume-actions { display: grid; gap: 10px; }
+.resume-accept { width: 100%; min-height: 50px; font-size: 17px; }
+.resume-leave {
+  width: 100%; min-height: 44px; border: 1px solid rgba(226, 62, 87, .55); border-radius: 9px; background: transparent;
+  color: #ff8da0; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; transition: background .15s ease, border-color .15s ease;
+}
+.resume-leave:hover { background: rgba(226, 62, 87, .14); border-color: rgba(226, 62, 87, .8); }
+.resume-note { margin: 0; text-align: center; color: var(--muted); font-size: 12.5px; }

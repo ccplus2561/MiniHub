@@ -164,13 +164,25 @@
         <button class="button button-primary join-submit" type="submit"><span>確認加入</span><span class="button-arrow">↗</span></button>
       </form>
     </section>
-    <section class="modal-card password-modal-card" id="resume-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" hidden>
+    <section class="modal-card password-modal-card resume-card" id="resume-modal" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" hidden>
       <button class="modal-close" type="button" data-close-modal aria-label="關閉視窗"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      <div class="resume-icon" aria-hidden="true">🃏</div>
       <h2 id="resume-modal-title">回到房間？</h2>
-      <p class="modal-intro" id="resume-modal-intro">偵測到你還在一個房間裡，要回去嗎？</p>
-      <div class="modal-form">
-        <button class="button button-primary join-submit" type="button" data-resume-accept><span>回到房間</span><span class="button-arrow">↗</span></button>
-        <button class="button button-secondary join-submit" type="button" data-resume-discard><span>離開該房間</span></button>
+      <p class="modal-intro" id="resume-modal-intro">你還在這個房間裡，要回去嗎？</p>
+      <div class="resume-room">
+        <div class="resume-room-top">
+          <strong id="resume-room-name"></strong>
+          <span class="resume-phase" id="resume-phase"></span>
+        </div>
+        <div class="resume-room-meta">
+          <span>房間代碼<b id="resume-room-code"></b></span>
+          <span>♟<b id="resume-room-players"></b></span>
+        </div>
+      </div>
+      <div class="resume-actions">
+        <button class="button button-primary resume-accept" type="button" data-resume-accept><span>回到房間</span><span class="button-arrow">↗</span></button>
+        <button class="resume-leave" type="button" data-resume-discard>離開該房間</button>
+        <p class="resume-note">離開後會退出該房間，座位不會保留。</p>
       </div>
     </section>
   </div>
