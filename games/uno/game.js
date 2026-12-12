@@ -280,6 +280,17 @@
     dom.roomCount.textContent = String(count).padStart(2, "0");
   }
 
+  // 手機：不要自動叫出鍵盤（鍵盤一彈出畫面就會被推跑），由玩家自己點輸入框
+  function isTouchDevice() {
+    return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  }
+
+  function focusField(input) {
+    if (input && !isTouchDevice()) {
+      input.focus({ preventScroll: true });
+    }
+  }
+
   function showRoomBrowser(focusSearch = true) {
     state.currentView = "rooms";
     document.body.classList.add("is-room-browser");
@@ -300,7 +311,7 @@
       dom.lobbyContent.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
-    if (focusSearch) {
+    if (focusSearch && !isTouchDevice()) {
       dom.roomSearch.focus({ preventScroll: true });
     }
   }
@@ -430,7 +441,7 @@
     if (password && !ROOM_PASSWORD_PATTERN.test(password)) {
       showToast("房間密碼必須是 6 位數字（不設密碼請留空）。", "error");
       sound.error();
-      dom.createRoomPassword.focus();
+      focusField(dom.createRoomPassword);
       return;
     }
 
@@ -623,7 +634,7 @@
       if (!result.ok) {
         if (result.error === "pass") {
           dom.passwordInput.value = "";
-          dom.passwordInput.focus();
+          focusField(dom.passwordInput);
         }
 
         showToast(netError(result), "error");
@@ -670,7 +681,7 @@
       dom.passwordInput.value = "";
       const room = findRoomByCode(roomCode);
       dom.passwordIntro.textContent = room ? `「${room.name}」需要密碼才能加入。` : "請輸入房間密碼才能加入。";
-      setTimeout(() => dom.passwordInput.focus(), 0);
+      setTimeout(() => focusField(dom.passwordInput), 0);
     }
 
     sound.open();

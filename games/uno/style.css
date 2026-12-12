@@ -649,3 +649,55 @@ input#create-room-password.big-code, input#join-room-password.big-code { padding
 }
 .resume-leave:hover { background: rgba(226, 62, 87, .14); border-color: rgba(226, 62, 87, .8); }
 .resume-note { margin: 0; text-align: center; color: var(--muted); font-size: 12.5px; }
+
+/* ===== 手機版精簡：只留必要內容，輸入視窗跟著鍵盤走 ===== */
+@media (max-width: 720px) {
+  /* 首頁／大廳：拿掉裝飾 */
+  .hero-art, .hero-metrics, .quick-panel-divider, .quick-panel-bottom, .panel-decoration, .ambient { display: none; }
+  .hero-section { padding: 22px 0 14px; }
+  .hero-copy h1 { margin-top: 0; font-size: clamp(38px, 11vw, 46px); }
+  .hero-actions { margin-top: 18px; }
+  .lobby-content { padding: 16px 0 20px; gap: 16px; }
+  .quick-join-panel { padding: 14px 16px; }
+  .quick-join-panel h3 { margin: 0 0 8px; font-size: 18px; }
+  .quick-join-panel h3 br { display: none; }
+  .page-footer { display: none; }
+
+  /* 房間列表：一行一間的精簡卡片 */
+  .room-list { grid-template-columns: 1fr; gap: 8px; }
+  .room-card { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; }
+  .room-card:hover { transform: none; }
+  .room-art { position: relative; width: 46px; height: 60px; padding: 0; border: 1px solid rgba(247, 240, 220, .3); border-radius: 9px; }
+  .room-art img { width: 30px; margin-top: -8px; }
+  .room-art .room-badge { top: auto; left: 0; right: 0; bottom: 0; padding: 1px 0; border-radius: 0 0 8px 8px; font-size: 10px; letter-spacing: 0; text-align: center; }
+  .room-info { padding: 0; }
+  .room-name { font-size: 15px; }
+  .room-meta { margin-top: 4px; gap: 8px; font-size: 12px; }
+  .room-join-button { height: 34px; margin: 0; padding: 0 10px; min-width: 70px; font-size: 13px; }
+  .room-delete-button { grid-column: 1 / -1; margin: 0; }
+
+  /* 輸入視窗（建立／加入／密碼）：貼著可視範圍，鍵盤出來也不跑版 */
+  body:has(.modal-backdrop:not([hidden])) { overflow: hidden; }
+  .modal-backdrop {
+    inset: auto; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh);
+    align-items: start; align-items: safe center; justify-items: center;
+    padding: 10px 12px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  .modal-card { padding: 20px 16px 16px; border-radius: 14px; animation: none; }
+  .modal-card h2, #create-modal h2 { margin: 0 0 12px; padding-right: 40px; font-size: 21px; }
+  #create-modal .modal-intro, #join-modal .modal-intro, .modal-note, .head-card { display: none; }
+  .create-head { margin-bottom: 0; padding-right: 0; }
+  .modal-close { top: 12px; right: 12px; }
+  .field-label { margin-bottom: 5px; font-size: 13px; }
+  .field-optional { display: block; margin-top: 1px; font-size: 11px; }
+  .text-field { height: 46px; margin-bottom: 12px; font-size: 16px; }
+  .code-field { height: 52px; font-size: 20px; letter-spacing: .18em; }
+  .text-field.big-code { height: 54px; padding: 0 46px 0 calc(46px + .15em); font-size: 24px; letter-spacing: .15em; }
+  input#create-room-password.big-code, input#join-room-password.big-code { padding: 0 8px 0 calc(8px + .15em); }
+  .text-field.big-code::placeholder { font-size: 13px; }
+  .regen-button { top: 7px; right: 7px; width: 40px; height: 40px; font-size: 22px; }
+  .modal-submit, .join-submit { min-height: 46px; }
+  .resume-icon { display: none; }
+  .resume-card h2 { margin-top: 0; }
+  .resume-room { margin-bottom: 14px; padding: 10px 12px; }
+}
