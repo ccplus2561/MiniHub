@@ -1292,8 +1292,8 @@
     box.appendChild(seats);
     box.appendChild(el("p", "setting-hint", "出牌方向一開始是順時針（座位編號由小到大）。"));
     list.appendChild(box);
-    paintFirst();
     showOverlay([overlayHead("SETTINGS", "遊戲設定", "開始遊戲前可以調整。"), list], { label: "遊戲設定", className: "is-settings" });
+    paintFirst();   // 要在視窗放進畫面之後才找得到元素，預設會選到「電腦隨機」
   }
   // 連出張數
   function maxTogether(card) {

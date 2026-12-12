@@ -678,7 +678,7 @@
     const salt = password ? randomSalt() : "";
     const room = {
       code, name, visibility: password ? "private" : "public", passSalt: salt, passHash: password ? await hashPass(password, salt) : "",
-      maxPlayers: MAX_PLAYERS, hostId: m.uid, hostName: m.name, phase: "waiting", round: 0, theme: theme || null, swaps: {},
+      maxPlayers: MAX_PLAYERS, hostId: m.uid, hostName: m.name, phase: "waiting", round: 0, theme: theme || null, swaps: {}, first: { mode: "random", seat: 0 },
       players: [{ id: m.uid, name: m.name, seat: 0, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 }],
       memberUids: [m.uid], table: null, results: null, totals: {}, wins: {}, events: [], evN: 0, at: Date.now()
     };
