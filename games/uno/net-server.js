@@ -210,11 +210,23 @@
     ctx.dirty.add(uid);
     ev(ctx, { type: E.NOTICE, text: `${nameOf(ctx.room, uid)} 抽到道具卡「${ITEM_NAMES[key] || key}」！` });
   }
+  // 牌堆抽完：只洗「棄牌堆」。桌上最上面那張、所有玩家手上的牌（已讀到的）一律不放回去，id 也去重
+  function reshuffle(ctx) {
+    const d = ctx.deck, r = ctx.room;
+    const held = new Set();
+    if (r.table && r.table.topCard) held.add(r.table.topCard.id);
+    Object.keys(ctx.priv).forEach(u => { const pr = ctx.priv[u]; if (pr) pr.hand.forEach(c => held.add(c.id)); });
+    d.draw.forEach(c => held.add(c.id));
+    const seen = new Set();
+    d.draw = shuffle(d.discard.filter(c => !held.has(c.id) && !seen.has(c.id) && seen.add(c.id)));
+    d.discard = [];
+    ev(ctx, { type: E.NOTICE, text: "牌堆用完了，已把棄牌重新洗牌" });
+  }
   function give(ctx, uid, count) {
     const d = ctx.deck, pr = privOf(ctx, uid);
     let got = 0;
     while (got < count) {
-      if (!d.draw.length && d.discard.length) { d.draw = shuffle(d.discard); d.discard = []; }
+      if (!d.draw.length && d.discard.length) reshuffle(ctx);
       if (!d.draw.length) break;
       const card = d.draw.pop();
       if (isItemCard(card.face)) { claimItem(ctx, uid, card); continue; }
