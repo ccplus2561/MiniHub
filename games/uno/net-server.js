@@ -355,7 +355,7 @@
 
   function apply(ctx, action, uid) {
     const r = ctx.room;
-    if (r.phase === "waiting") { normSeats(r); sortSeats(r); }
+    if (r.phase === "waiting") { normSeats(r); sortSeats(r); r.maxPlayers = MAX_PLAYERS; }
     const i = idxOf(r, uid);
     if (action.type !== A.LEAVE && i < 0) return { error: "not_member", message: "你不在這個房間裡" };
     const me_ = r.players[i];
@@ -702,6 +702,7 @@
       if (p) { p.connected = true; p.hb = (p.hb || 0) + 1; return true; }
       if (r.passHash && r.hostId !== m.uid && r.passHash !== hash) return { error: "pass" };
       if (r.phase !== "waiting") return { error: "started" };
+      r.maxPlayers = MAX_PLAYERS;   // 舊房間（上限 6）也升級成 10；Firestore 規則用寫入後的 maxPlayers 檢查人數
       if (r.players.length >= MAX_PLAYERS) return { error: "full" };
       normSeats(r);
       const taken = new Set(r.players.map(x => x.seat));
