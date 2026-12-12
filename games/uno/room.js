@@ -303,10 +303,22 @@
             <button class="room-action is-play" type="button" data-game-action="play">出牌</button>
             <button class="room-action is-uno" type="button" data-game-action="uno">UNO!</button>
           </div>
+          <div class="judge-row">
+            <button class="room-action is-judge is-reject" type="button" data-judge-action="reject">⚖ 駁回出牌</button>
+            <button class="room-action is-judge is-catch" type="button" data-judge-action="catch">🔔 抓 UNO</button>
+          </div>
         </div>
       </footer>
 
       <div class="turn-banner" data-turn-banner aria-hidden="true" hidden><span>輪到你了！</span></div>
+      <div class="myturn-flag" data-myturn-flag hidden aria-live="polite">👉 輪到你出牌了！</div>
+      <div class="sort-pop" data-sort-pop hidden role="menu" aria-label="整理手牌">
+        <button type="button" role="menuitem" data-sort="color">依顏色</button>
+        <button type="button" role="menuitem" data-sort="number">依數字</button>
+        <button type="button" role="menuitem" data-sort="action">功能牌優先</button>
+        <button type="button" role="menuitem" data-sort="undo">↶ 還原上一次排列</button>
+      </div>
+      <div class="judge-bar" data-judge role="group" aria-label="裁判" hidden></div>
       <div class="item-tip" data-item-tip role="status" hidden></div>
       <div class="room-notice" data-room-notice role="status" hidden></div>
       <div class="ov-backdrop" data-ov hidden>
@@ -329,6 +341,7 @@
     renderCenter();
     renderStatus();
     renderControls();
+    renderJudge();
     renderHand();
     applyBubbles();
     renderResults();
@@ -570,6 +583,34 @@
     screen.querySelector(`[data-game-action="draw"]`).disabled = !myTurn || ui.busy;
     screen.querySelector(`[data-game-action="play"]`).disabled = !(myTurn && selected) || ui.busy;
     screen.querySelector(`[data-game-action="uno"]`).disabled = !isPlaying();
+    screen.querySelectorAll("[data-judge-action=\"reject\"], [data-judge-action=\"catch\"]").forEach(node => { node.disabled = !isPlaying(); });
+    const flag = screen.querySelector("[data-myturn-flag]");
+    flag.hidden = !(myTurn && !state.table.dispute);
+    screen.dataset.myturn = myTurn ? "1" : "0";
+    if (!document.hidden) document.title = myTurn ? "▶ 輪到你了！多人UNO" : "多人UNO";
+  }
+
+  // 裁判列：人人都是裁判。有人出牌後，其他玩家可以「駁回」或「抓 UNO」；被駁回的玩家看到「收回」
+  function renderJudge() {
+    const bar = screen.querySelector("[data-judge]");
+    const table = isPlaying() ? state.table : null;
+    const dispute = table && table.dispute;
+    bar.textContent = "";
+    if (dispute) {
+      const mine = dispute.targetId === state.meId;
+      bar.appendChild(el("span", "judge-text", mine
+        ? `${displayName(dispute.byId)} 駁回了你的出牌！`
+        : `${displayName(dispute.byId)} 駁回了 ${displayName(dispute.targetId)} 的出牌，等他收回…`));
+      if (mine) {
+        const button = el("button", "judge-btn is-retract", "收回");
+        button.type = "button";
+        button.dataset.judgeAction = "retract";
+        bar.appendChild(button);
+      }
+      bar.hidden = false;
+      return;
+    }
+    bar.hidden = true;
   }
 
   // 房主：開始遊戲；其他人：準備／取消準備
@@ -671,18 +712,38 @@
     ui.handOrder = [...kept, ...state.hand.filter(card => !known.has(card.id)).map(card => card.id)];   // 新抽到的牌排在最右邊
     return ui.handOrder.map(id => byId.get(id));
   }
-  // 整理：每按一次在「依顏色」與「依數字」之間切換
-  function sortHand() {
-    const mode = ui.sortMode === "color" ? "color" : "number";
+  // 整理：按「整理」跳出選單，選了才會重新排列；可以還原上一次排列
+  function toggleSortPop() {
+    const pop = screen.querySelector("[data-sort-pop]");
+    pop.hidden = !pop.hidden;
+    sound.tap();
+  }
+  function closeSortPop() {
+    const pop = screen && screen.querySelector("[data-sort-pop]");
+    if (pop) pop.hidden = true;
+  }
+  function sortHand(mode) {
+    if (mode === "undo") {
+      if (!ui.prevOrder) { showNotice("沒有可以還原的排列"); return; }
+      ui.handOrder = ui.prevOrder;
+      ui.prevOrder = null;
+      sound.tap();
+      renderHand();
+      showNotice("已還原上一次排列");
+      return;
+    }
+    const isAction = face => !face.startsWith("num");
     const sorted = [...state.hand].sort((a, b) => {
       const x = cardRank(a.face), y = cardRank(b.face);
-      return mode === "color" ? (x.color - y.color || x.value - y.value) : (x.value - y.value || x.color - y.color);
+      if (mode === "color") return x.color - y.color || x.value - y.value;
+      if (mode === "action") return isAction(b.face) - isAction(a.face) || x.color - y.color || x.value - y.value;
+      return x.value - y.value || x.color - y.color;
     });
+    ui.prevOrder = [...ui.handOrder];
     ui.handOrder = sorted.map(card => card.id);
-    ui.sortMode = mode === "color" ? "number" : "color";
     sound.tap();
     renderHand();
-    showNotice(mode === "color" ? "已依顏色整理手牌" : "已依數字整理手牌");
+    showNotice({ color: "已依顏色整理手牌", action: "已把功能牌排在最前面", number: "已依數字整理手牌" }[mode] || "已整理手牌");
   }
 
   let handDrag = null;   // { id, pid, startX, startY, dx, dy, active, touch, timer, target }
@@ -836,6 +897,7 @@
     pulseClass(banner, "is-show");
     pulseClass(screen.querySelector(".room-hand"), "is-turn-glow");
     sound.yourTurn();
+    try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (error) { /* 忽略 */ }
     window.clearTimeout(announceMyTurn.timer);
     announceMyTurn.timer = window.setTimeout(() => { banner.hidden = true; }, 1500);
   }
@@ -965,6 +1027,26 @@
       }
     },
     [E.UNO_CALLED]: { after: event => showBubble(event.playerId, "UNO!") },
+    [E.UNO_CAUGHT]: {
+      after: event => {
+        sound.error();
+        showNotice(event.ok
+          ? `${displayName(event.byId)} 抓到 ${displayName(event.targetId)} 沒喊 UNO，罰抽 2 張！`
+          : `${displayName(event.targetId)} 有喊 UNO，${displayName(event.byId)} 亂抓，自罰抽 2 張！`);
+      }
+    },
+    [E.REJECTED]: {
+      after: event => {
+        sound.error();
+        showNotice(`${displayName(event.byId)} 駁回了 ${displayName(event.targetId)} 的出牌`);
+      }
+    },
+    [E.RETRACTED]: {
+      after: event => {
+        sound.success();
+        showNotice(`${displayName(event.playerId)} 收回了出牌，重新輪到${event.playerId === state.meId ? "你" : "他"}`);
+      }
+    },
     [E.CHAT]: { after: event => showBubble(event.playerId, event.text) },
     [E.ITEM_USED]: {
       after: event => {
@@ -1104,6 +1186,8 @@
 
     if (handleOverlayClick(event)) return;
     if (!hit("[data-emote-pop], [data-tool=\"emote\"]")) closeEmote();
+    if (!hit("[data-sort-pop], [data-game-action=\"sort\"]")) closeSortPop();
+    if (hit("[data-sort]")) { sortHand(hit("[data-sort]").dataset.sort); closeSortPop(); return; }
 
     if (hit("[data-room-leave]")) {
       dispatch({ type: UI.REQUEST_LEAVE });
@@ -1121,12 +1205,29 @@
     } else if (hit(".hand-card")) {
       if (Date.now() - ui.suppressClickAt < 350) return;
       if (isPlaying()) dispatch({ type: UI.SELECT_CARD, cardId: hit(".hand-card").dataset.cardId });
+    } else if (hit("[data-judge-action]")) {
+      const button = hit("[data-judge-action]");
+      const kind = button.dataset.judgeAction;
+      sound.tap();
+      if (kind === "reject") {
+        const last = isPlaying() && state.table.lastPlay;
+        if (!last || last.by === state.meId) { sound.error(); showNotice("現在沒有可以駁回的出牌（下一位玩家出手前才能駁回）"); return; }
+        dispatch({ type: A.REJECT });
+      } else if (kind === "retract") {
+        dispatch({ type: A.RETRACT });
+      } else if (kind === "catch") {
+        const last = isPlaying() && state.table.lastPlay;
+        const lastPlayer = last && last.by !== state.meId ? playerById(last.by) : null;
+        const target = lastPlayer && lastPlayer.handCount === 1 ? lastPlayer : null;
+        if (!target) { sound.error(); showNotice("現在沒有可以抓的人（剛出牌且剩 1 張的玩家，下一位出手前才能抓）"); return; }
+        dispatch({ type: A.CATCH, targetId: target.id });
+      }
     } else if (hit("[data-game-action]")) {
       const button = hit("[data-game-action]");
       if (button.disabled) return;
       const kind = button.dataset.gameAction;
       if (kind === "sort") {
-        sortHand();
+        toggleSortPop();
       } else if (kind === "play") {
         const card = state.hand.find(entry => entry.id === ui.selectedId);
         if (!card) return;

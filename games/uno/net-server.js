@@ -17,7 +17,7 @@
   const P = window.UnoProtocol;
   const { ACTIONS: A, EVENTS: E } = P;
 
-  const TURN_SECONDS = 15;
+  const TURN_SECONDS = 30;
   const MIN_PLAYERS = 2;       // 對局中少於這個人數就結束
   const MIN_TO_START = 3;      // 開始遊戲所需人數（含房主）
   const HAND_SIZE = 7;         // 每人起始手牌
@@ -40,9 +40,10 @@
   const enabledItems = room => { const o = optsOf(room); return Object.keys(ITEM_OPT).filter(k => o[ITEM_OPT[k]]); };
   const HB_MS = 25000;        // 心跳間隔
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
-  const GRACE_MS = 6000;      // 輪到別人且超時後，多等幾秒才代為出牌
+  const GRACE_MS = 10000;      // 輪到別人且超時後，多等幾秒才代為出牌
   const EVENT_KEEP = 12;
   const ITEM_START = { draw_ten: 0, mirror_shield: 0, rotation: 0, swap_hand: 0 };   // 道具只靠牌堆裡唯一的那張道具卡取得
+  const DISPUTE_MS = 25000;   // 被駁回後等多久，玩家沒按「收回」就自動收回
   const WAIT_MS = 8000;
   const OP_MS = 10000;
   const RETRY_MS = 1500;
@@ -374,6 +375,7 @@
     r.memberUids = (r.memberUids || []).filter(u => u !== uid);
     ev(ctx, { type: E.PLAYER_LEFT, playerId: uid, name: pl.name });
     if (r.table && r.table.pendingBy === uid) r.table.pendingBy = null;
+    if (r.table) { r.table.lastPlay = null; r.table.dispute = null; }
     // 房主離開或房間沒人都保留房間；沒人時重置成等待中
     if (!r.players.length) {
       r.phase = "waiting"; r.round = 0; r.table = null; r.results = null; r.totals = {}; r.wins = {};
@@ -389,10 +391,50 @@
     return true;
   }
 
+  // ===== 裁判：駁回 / 收回 =====
+  // 出牌前先把「出牌前的整個牌局」存進牌堆文件（deck.undo，別人看不到），被駁回時照著還原
+  function makeUndo(ctx, uid) {
+    const r = ctx.room, d = ctx.deck;
+    return clone({
+      n: Date.now(), by: uid, table: r.table,
+      players: r.players.map(p => ({ id: p.id, handCount: p.handCount || 0, saidUno: Boolean(p.saidUno) })),
+      priv: Object.fromEntries(r.players.map(p => [p.id, ctx.priv[p.id] || null])),
+      deck: { draw: d.draw, discard: d.discard, gone: d.gone || [], n: d.n },
+      after: []   // 出牌之後、被駁回之前發生的「亂抓 UNO」處罰，收回後要補上
+    });
+  }
+  function retract(ctx, dispute) {
+    const r = ctx.room, u = ctx.deck && ctx.deck.undo;
+    if (!u || u.n !== dispute.n) {   // 找不到可還原的存檔：取消爭議，牌局繼續
+      r.table.dispute = null; r.table.lastPlay = null;
+      ev(ctx, { type: E.NOTICE, text: "無法收回這張牌，牌局繼續" });
+      return true;
+    }
+    r.table = { ...clone(u.table), turnStartedAt: Date.now(), lastPlay: null, dispute: null };
+    r.players.forEach(p => {
+      const s = u.players.find(x => x.id === p.id);
+      if (!s) return;
+      p.handCount = s.handCount; p.saidUno = s.saidUno;
+      const pr = u.priv[p.id] ? clone(u.priv[p.id]) : null;
+      ctx.priv[p.id] = pr;
+      p.hv = (p.hv || 0) + 1;
+      if (pr) pr.hv = p.hv;
+      ctx.dirty.add(p.id);
+    });
+    const d = ctx.deck;
+    d.draw = clone(u.deck.draw); d.discard = clone(u.deck.discard); d.gone = clone(u.deck.gone); d.n = u.deck.n; d.undo = null;
+    ctx.deckDirty = true;
+    r.table.drawPileCount = d.draw.length;
+    (u.after || []).forEach(a => { if (idxOf(r, a.uid) >= 0) drawCards(ctx, a.uid, a.count); });
+    ev(ctx, { type: E.RETRACTED, playerId: u.by });
+    return true;
+  }
+
   // 超時代打：還沒抽牌 → 抽一張（能出也不出，直接換人）；已抽過 → 換人
   function autoTurn(ctx, uid) {
     const r = ctx.room, t = r.table;
-    if (!t || r.phase !== "playing" || t.turnPlayerId !== uid) return null;
+    if (!t || r.phase !== "playing" || t.turnPlayerId !== uid || t.dispute) return null;
+    t.lastPlay = null;
     if (t.pending) takePending(ctx, uid);
     else if (!t.drew) drawCards(ctx, uid, 1);
     ev(ctx, { type: E.NOTICE, text: `${nameOf(r, uid)} 超過時間，自動換下一位` });
@@ -403,6 +445,8 @@
   // 每個操作需要讀哪些文件
   function planFor(action, uid) {
     switch (action.type) {
+      case A.CATCH: return () => ({ uids: [action.targetId, uid], deck: true });
+      case A.RETRACT: case "retract_auto": return () => ({ uids: [], deck: true });
       case A.PLAY: case A.USE_ITEM: case A.NEXT_ROUND: return room => ({ uids: room.players.map(p => p.id), deck: action.type !== A.NEXT_ROUND });
       case A.LEAVE: return () => ({ uids: [uid], deck: true });
       // 有累積懲罰時可能反彈給別人，要先讀所有人的手牌
@@ -482,6 +526,7 @@
       }
       case A.PLAY: {
         if (!myTurn) return { error: "not_your_turn", message: "還沒輪到你" };
+        if (r.table.dispute) return { error: "disputed", message: "裁判爭議處理中，請稍候" };
         const pr = privOf(ctx, uid);
         const card = pr.hand.find(c => c.id === action.cardId);
         if (!card || !canPlay(r, card.face, pr.hand.length)) return { error: "not_playable", message: "這張牌現在不能出" };
@@ -492,6 +537,8 @@
         const extras = pr.hand.filter(c => c !== card && P.cardSymbol(c.face) === symbol).slice(0, count - 1);
         if (count > 1 && (!((symbol === "skip" && opts.multiSkip) || (symbol === "reverse" && opts.multiReverse)) || extras.length !== count - 1)) return { error: "not_playable", message: "不能這樣連出" };
         if (opts.noActionFinish && count === pr.hand.length && !card.face.startsWith("num")) return { error: "not_playable", message: "最後一張不能是功能牌" };
+        r.table.lastPlay = null;   // 上一位的駁回／抓 UNO 時機到此結束
+        const undo = makeUndo(ctx, uid);
         pr.hand = pr.hand.filter(c => c !== card && !extras.includes(c));
         ctx.deck.discard.push(...extras.map(c => ({ id: c.id, face: c.face })));
         if (count > 1) ev(ctx, { type: E.NOTICE, text: `${me_.name} 一次打出 ${count} 張${symbol === "skip" ? "禁止" : "迴轉"}` });
@@ -503,10 +550,16 @@
           if (r.table.pending) takePending(ctx, r.players[stepIdx(r, idxOf(r, uid), 1)].id);
           finishRound(ctx, uid);
         } else setTurn(ctx, steps);
+        if (r.phase === "playing") {   // 開放裁判：下一位玩家出手前，其他人可以駁回這手牌或抓 UNO
+          ctx.deck.undo = undo; ctx.deckDirty = true;
+          r.table.lastPlay = { by: uid, face: card.face, n: undo.n };
+        }
         return true;
       }
       case A.DRAW: {
         if (!myTurn) return { error: "not_your_turn", message: "還沒輪到你" };
+        if (r.table.dispute) return { error: "disputed", message: "裁判爭議處理中，請稍候" };
+        r.table.lastPlay = null;
         if (r.table.pending) { takePending(ctx, uid); setTurn(ctx, 1); return true; }
         if (r.table.drew) { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: "略過這一手，換下一位" }); return true; }
         drawCards(ctx, uid, 1);
@@ -522,6 +575,8 @@
         return true;
       case A.USE_ITEM: {
         if (!myTurn) return { error: "not_your_turn", message: "道具只能在輪到你時使用" };
+        if (r.table.dispute) return { error: "disputed", message: "裁判爭議處理中，請稍候" };
+        r.table.lastPlay = null;
         const pr = privOf(ctx, uid), key = action.itemKey;
         if (!enabledItems(r).includes(key)) return { error: "no_item", message: "本房間沒有開啟這個道具卡" };
         if (r.table.pending && key !== "mirror_shield") return { error: "pending", message: "請先接牌或抽取累積的懲罰" };
@@ -546,6 +601,41 @@
           });
           r.players.forEach(p => touch(ctx, p.id));
         }
+        return true;
+      }
+      case A.REJECT: {
+        const t = r.table;
+        if (r.phase !== "playing" || !t || !t.lastPlay) return { error: "no_judge", message: "現在沒有可以駁回的出牌" };
+        if (t.dispute) return { error: "disputed", message: "已經有人提出駁回了" };
+        if (t.lastPlay.by === uid) return { error: "self", message: "不能駁回自己的出牌" };
+        t.dispute = { targetId: t.lastPlay.by, byId: uid, at: Date.now(), n: t.lastPlay.n };
+        ev(ctx, { type: E.REJECTED, targetId: t.lastPlay.by, byId: uid });
+        return true;
+      }
+      case A.RETRACT: case "retract_auto": {
+        const d = r.table && r.table.dispute;
+        if (r.phase !== "playing" || !d) return null;
+        if (action.type === A.RETRACT && d.targetId !== uid) return { error: "not_target", message: "只有被駁回的玩家可以收回" };
+        if (action.type === "retract_auto" && action.n !== d.n) return null;
+        return retract(ctx, d);
+      }
+      case A.CATCH: {
+        const t = r.table;
+        if (r.phase !== "playing" || !t) return null;
+        if (t.dispute) return { error: "disputed", message: "裁判爭議處理中，請稍候" };
+        const target = r.players.find(p => p.id === action.targetId);
+        if (!target || target.id === uid) return { error: "no_target", message: "找不到可以抓的玩家" };
+        // 只能在「下一位玩家出手前」抓，而且對方要剛好剩 1 張
+        if (!t.lastPlay || t.lastPlay.by !== target.id || (target.handCount || 0) !== 1) return { error: "late", message: "現在不能抓 UNO（已被抓過，或下一位玩家已經出手）" };
+        if (target.saidUno) {   // 他有喊：亂抓，抓的人自罰 2 張（若之後這手牌被駁回收回，這個處罰要補上）
+          drawCards(ctx, uid, 2);
+          if (ctx.deck.undo && ctx.deck.undo.n === t.lastPlay.n) { ctx.deck.undo.after.push({ uid, count: 2 }); ctx.deckDirty = true; }
+          ev(ctx, { type: E.UNO_CAUGHT, targetId: target.id, byId: uid, ok: false });
+          return true;
+        }
+        drawCards(ctx, target.id, 2);
+        t.lastPlay = null;   // 這手牌已被裁判處理，不能再駁回
+        ev(ctx, { type: E.UNO_CAUGHT, targetId: target.id, byId: uid, ok: true });
         return true;
       }
       case A.CHAT:
@@ -583,7 +673,7 @@
     return new Promise((resolve, reject) => {
       const listeners = new Set();
       let closed = false, room = null, priv = null, lastJson = "", lastN = null, prevHand = new Set(), ready_ = false;
-      let turnKey = "", turnAt = Date.now(), autoBusy = false, lastAuto = 0, chain = Promise.resolve();
+      let turnKey = "", turnAt = Date.now(), disputeKey = "", disputeAt = Date.now(), autoBusy = false, lastAuto = 0, chain = Promise.resolve();
       const seen = {};   // uid → { hb, at }：用「心跳數字有沒有變」判斷斷線，不受各裝置時鐘誤差影響
       const offs = [];
       const timers = [];
@@ -613,7 +703,9 @@
             id: p.id, name: p.name, seat: seatMap.get(p), isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
             connected: p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
           })),
-          table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0 } : null,
+          table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0,
+            lastPlay: room.table.lastPlay ? { by: room.table.lastPlay.by, face: room.table.lastPlay.face } : null,
+            dispute: room.table.dispute ? { targetId: room.table.dispute.targetId, byId: room.table.dispute.byId, startedAt: disputeAt, seconds: DISPUTE_MS / 1000 } : null } : null,
           // 出牌提示（房主設定）：開啟 = 只有能出的牌 playable；關閉 = 輪到我時每張都能點，不透露哪些能出（真正能不能出仍由伺服器判斷）
           hand: hand.map(c => ({ id: c.id, face: c.face, playable: Boolean(myTurn && (optsOf(room).hint ? canPlay(room, c.face, hand.length) : true)) })),
           items: Object.fromEntries(enabledItems(room).map(k => [k, priv && room.phase !== "waiting" && priv.items && priv.items[k] != null ? priv.items[k] : ITEM_START[k]])),
@@ -654,6 +746,8 @@
         room.players.forEach(p => { if (!seen[p.id] || seen[p.id].hb !== p.hb) seen[p.id] = { hb: p.hb, at: now }; });
         const key = room.table ? `${room.table.turnPlayerId}:${room.table.turnStartedAt}` : "";
         if (key !== turnKey) { turnKey = key; turnAt = now; }
+        const dKey = room.table && room.table.dispute ? String(room.table.dispute.n) : "";
+        if (dKey !== disputeKey) { disputeKey = dKey; disputeAt = now; }
         sync();
       }
       function onPriv(next) { if (closed) return; priv = next; sync(); }
@@ -692,6 +786,13 @@
       function tick() {
         if (closed || !room || room.phase !== "playing" || !room.table || autoBusy) return;
         const t = room.table;
+        if (t.dispute) {   // 被駁回的玩家一直沒按「收回」：時間到，任何人的畫面都會幫他收回
+          if (Date.now() - disputeAt < DISPUTE_MS || Date.now() - lastAuto < 3000) return;
+          lastAuto = Date.now();
+          autoBusy = true;
+          exec(code, { type: "retract_auto", n: t.dispute.n }, uid).catch(() => {}).finally(() => { autoBusy = false; });
+          return;
+        }
         const mine = t.turnPlayerId === uid;
         const waited = Date.now() - turnAt;
         if (waited < t.turnSeconds * 1000 + (mine ? 0 : GRACE_MS)) return;

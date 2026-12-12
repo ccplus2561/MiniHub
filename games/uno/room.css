@@ -862,3 +862,56 @@ body.is-in-room .ambient { display: none; }
 .hand-card.is-drop-before::before { left: -4px; }
 .hand-card.is-drop-after::before { right: -4px; }
 .room-action.is-sort { min-width: 72px; background: rgba(247, 240, 220, .1); }
+
+
+/* 裁判列：駁回 / 收回 / 抓 UNO */
+.judge-bar {
+  position: fixed; z-index: 11; left: 50%; transform: translateX(-50%);
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 24px);
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 12px; border-radius: 14px; background: rgba(21, 24, 43, .95);
+  border: 1px solid rgba(245, 166, 35, .6); box-shadow: 0 10px 28px rgba(0, 0, 0, .35);
+}
+.judge-bar[hidden] { display: none; }
+.judge-text { font-size: 13px; font-weight: 800; }
+.judge-btn {
+  min-height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(247, 240, 220, .35);
+  background: rgba(247, 240, 220, .08); color: var(--cream); font-weight: 900; font-size: 14px; cursor: pointer;
+}
+.judge-btn:active { transform: scale(.95); }
+.judge-btn.is-reject { background: var(--red); border-color: transparent; }
+.judge-btn.is-catch { background: var(--yellow); border-color: transparent; color: #2b1d05; }
+.judge-btn.is-retract { background: var(--green); border-color: transparent; color: #fff9eb; }
+.room-screen[data-phase="waiting"] ~ .judge-bar { display: none; }
+
+/* 駁回 / 抓 UNO 常駐按鈕 */
+.judge-row { display: flex; justify-content: center; gap: 10px; width: 100%; grid-column: 1 / -1; }
+.room-action.is-judge { min-height: 36px; min-width: 0; flex: 1; max-width: 200px; font-size: 13px; padding: 0 8px; }
+.room-action.is-judge.is-reject:not(:disabled) { background: rgba(226, 62, 87, .85); border-color: transparent; }
+.room-action.is-judge.is-catch:not(:disabled) { background: var(--yellow); border-color: transparent; color: #2b1d05; }
+
+/* 整理選單 */
+.sort-pop {
+  position: fixed; z-index: 13; left: 50%; transform: translateX(-50%); bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+  display: grid; gap: 6px; padding: 10px; border-radius: 14px; background: rgba(21, 24, 43, .97);
+  border: 1px solid rgba(247, 240, 220, .35); box-shadow: 0 12px 30px rgba(0, 0, 0, .45); min-width: 180px;
+}
+.sort-pop[hidden] { display: none; }
+.sort-pop button {
+  min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(247, 240, 220, .25);
+  background: rgba(247, 240, 220, .06); color: var(--cream); font-weight: 800; font-size: 14px; text-align: left; cursor: pointer;
+}
+.sort-pop button:active { transform: scale(.97); }
+
+/* 輪到你：常駐提示 */
+.myturn-flag {
+  position: fixed; z-index: 12; left: 50%; top: 58px; transform: translateX(-50%); pointer-events: none;
+  padding: 7px 18px; border-radius: 999px; background: var(--yellow); color: #2b1d05; font-weight: 900; font-size: 15px;
+  border: 2px solid var(--cream); box-shadow: 0 8px 22px rgba(0, 0, 0, .4); white-space: nowrap;
+  animation: myturn-pulse 1.1s ease-in-out infinite;
+}
+.myturn-flag[hidden] { display: none; }
+@keyframes myturn-pulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.08); } }
+.room-screen[data-myturn="1"] .room-actions { box-shadow: inset 0 3px 0 var(--yellow), 0 -8px 24px rgba(245, 166, 35, .35); }
+.room-screen[data-myturn="1"] .room-hand { outline: 2px solid rgba(245, 166, 35, .7); outline-offset: -2px; border-radius: 12px; }
+@media (prefers-reduced-motion: reduce) { .myturn-flag { animation: none; } }
