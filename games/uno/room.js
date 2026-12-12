@@ -50,7 +50,6 @@
   let unsubscribe = null;
   let onLeave = null;
   let inbox = Promise.resolve();
-  let audioObserver = null;
   let lastFocus = null;
   let overlayDismissible = true;
   let tipTimer = null;
@@ -211,7 +210,6 @@
         <div class="room-code"><span class="room-code-label">房間代碼</span><strong data-room-code></strong><button class="room-copy" type="button" data-room-copy>複製</button></div>
         <div class="room-top-right">
           <span class="room-count-chip" aria-live="polite">♟ <span data-room-count></span></span>
-          <button class="icon-button audio-toggle" type="button" data-room-audio aria-label="音效開關"><span class="audio-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="audio-label audio-label-room">音效開啟</span></button>
         </div>
       </header>
 
@@ -305,7 +303,6 @@
     screen.querySelector("[data-room-code-center]").textContent = room.code;
     screen.querySelector("[data-room-host]").textContent = `房主：${room.hostName}`;
     screen.querySelector("[data-room-count]").textContent = String(state.players.length);
-    syncAudioLabel();
   }
 
   function createSeat(player, colorIndex, extraClass, meta = {}) {
@@ -901,9 +898,6 @@
       dispatch(hit("[data-tool]").dataset.tool === "emote" ? { type: UI.TOGGLE_EMOTE } : { type: UI.OPEN_ITEMS });
     } else if (hit("[data-emote-send]")) {
       dispatch({ type: A.CHAT, text: hit("[data-emote-send]").dataset.emoteSend });
-    } else if (hit("[data-room-audio]")) {
-      const lobbyButton = document.querySelector('[data-audio="sfx"]');
-      if (lobbyButton) lobbyButton.click();
     }
   }
 
@@ -967,14 +961,6 @@
   }
 
   // ---------- 小工具 ----------
-  function syncAudioLabel() {
-    if (!screen) return;
-    const lobbyButton = document.querySelector('[data-audio="sfx"]');
-    const isOn = !lobbyButton || lobbyButton.getAttribute("aria-pressed") !== "false";
-    const button = screen.querySelector("[data-room-audio]");
-    button.setAttribute("aria-pressed", String(isOn));
-    button.querySelector(".audio-label").textContent = isOn ? "音效開啟" : "音效關閉";
-  }
   function flash(button, text) {
     if (!button.dataset.label) button.dataset.label = button.textContent;
     button.textContent = text;
@@ -1101,7 +1087,11 @@
   function openSettings() {
     ui.opts = { ...state.room.opts };
     const list = el("div", "setting-list");
-    const addRow = (key, name, desc, icon) => {
+    const rulesCol = el("div", "setting-col");
+    const itemsCol = el("div", "setting-col");
+    list.appendChild(rulesCol);   // 左：出牌規則
+    list.appendChild(itemsCol);   // 右：道具卡
+    const addRow = (col, key, name, desc, icon) => {
       const button = el("button", "setting-row");
       button.type = "button";
       button.dataset.setting = key;
@@ -1113,22 +1103,22 @@
       button.appendChild(text);
       button.appendChild(el("i", "setting-switch"));
       paintSetting(button, ui.opts[key]);
-      list.appendChild(button);
+      col.appendChild(button);
     };
-    list.appendChild(el("p", "setting-group", "道具卡（可各別開關）"));
+    rulesCol.appendChild(el("p", "setting-group", "出牌規則"));
+    itemsCol.appendChild(el("p", "setting-group", "道具卡（可各別開關）"));
     ITEMS.forEach(item => {
       const icon = el("span", "setting-icon is-card");
       const img = el("img");
       img.src = `assets/item_${item.key}.svg`;
       img.alt = "";
       icon.appendChild(img);
-      addRow(ITEM_OPT[item.key], item.name, ITEM_SETTING_DESC[item.key], icon);
+      addRow(itemsCol, ITEM_OPT[item.key], item.name, ITEM_SETTING_DESC[item.key], icon);
     });
-    list.appendChild(el("p", "setting-group", "出牌規則"));
     SETTINGS.forEach(setting => {
-      addRow(setting.key, setting.name, setting.desc, el("span", "setting-icon", OTHER_ICONS[setting.key] || "⚙"));
+      addRow(rulesCol, setting.key, setting.name, setting.desc, el("span", "setting-icon", OTHER_ICONS[setting.key] || "⚙"));
     });
-    showOverlay([overlayHead("SETTINGS", "遊戲設定", "開始遊戲前可以調整。"), list], { label: "遊戲設定", className: "is-compact" });
+    showOverlay([overlayHead("SETTINGS", "遊戲設定", "開始遊戲前可以調整。"), list], { label: "遊戲設定", className: "is-settings" });
   }
   // 連出張數
   function maxTogether(card) {
@@ -1373,11 +1363,6 @@
       screen = buildScreen();
       document.body.appendChild(screen);
       screen.addEventListener("click", handleClick);
-      const lobbyButton = document.querySelector('[data-audio="sfx"]');
-      if (lobbyButton && "MutationObserver" in window) {
-        audioObserver = new MutationObserver(syncAudioLabel);
-        audioObserver.observe(lobbyButton, { attributes: true, attributeFilter: ["aria-pressed"] });
-      }
       window.addEventListener("resize", layoutHand);
       if (typeof compactHandQuery.addEventListener === "function") {
         compactHandQuery.addEventListener("change", () => { if (state && ui) renderHand(); });

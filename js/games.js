@@ -97,7 +97,7 @@ window.GAMES = [
     id: "uno", title: "多人UNO", category: "紙牌", emoji: "🃏", icon: "icons/uno.svg",
     colors: ["#d7263d", "#3a0a14"], path: "games/uno/index.html", needLogin: true,
     desc: "和朋友一起玩的多人 UNO（需登入）！\n規則：2–10 位玩家同場，先出完手牌者獲勝；有跳過、迴轉、+2、萬用牌與特殊道具，可建立公開或私人房間。\n操作：滑鼠／觸控點擊選牌與出牌；可用房間代碼加入好友的房間。\n連線同步：房間與牌桌由伺服器即時同步，斷線或重新整理後可回到原本的房間。",
-    how: "", featured: false, music: false,
+    how: "", featured: false, music: true,
     tags: { single: false, multi: true, desktop: true, kbd: false, mobileP: true, touch: true, score: false, cloud: true }
   }
 ];

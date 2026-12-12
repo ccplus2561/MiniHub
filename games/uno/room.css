@@ -728,8 +728,10 @@ body.is-in-room .ambient { display: none; }
 /* ===== 遊戲設定 ===== */
 .tool-btn[hidden] { display: none; }
 [data-tool="settings"] .tool-icon { font-size: 22px; line-height: 1; }
-.ov-card.is-compact:has(.setting-list) { max-height: calc(100dvh - 24px); overflow-y: auto; }
-.setting-list { display: grid; gap: 8px; }
+.ov-card.is-settings { width: min(100%, 860px); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.setting-list { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.setting-col { display: grid; gap: 8px; min-width: 0; }
+@media (max-width: 720px) { .setting-list { grid-template-columns: 1fr; } }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 11px 13px; border: 1px solid rgba(247, 240, 220, .25); border-radius: 12px; background: rgba(247, 240, 220, .05); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .setting-group { margin: 8px 2px 0; color: var(--yellow); font-size: 14px; font-weight: 800; letter-spacing: .08em; }
 .setting-group:first-child { margin-top: 0; }

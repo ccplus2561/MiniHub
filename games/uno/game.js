@@ -1012,7 +1012,7 @@
 
     const accountName = MiniHub.player().loggedIn ? MiniHub.player().name : "";
     state.playerName = savedName.trim().slice(0, 16) || String(accountName || "").trim().slice(0, 16) || DEFAULT_PLAYER_NAME;
-    state.sfxEnabled = savedPreferences.sfxEnabled !== false;
+    state.sfxEnabled = true;   // 音效開關改由 MiniHub 頂端按鈕控制
     state.rooms = [];
 
     attachInputHandlers();
