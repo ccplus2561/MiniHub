@@ -14,7 +14,7 @@
   const COLOR_LABELS = { red: "紅", blue: "藍", yellow: "黃", green: "綠" };
   const COLOR_NAMES = { red: "紅色", blue: "藍色", yellow: "黃色", green: "綠色" };
   const KIND_LABELS = { skip: "跳過", reverse: "迴轉", plus2: "+2" };
-  const MIN_PLAYERS_TO_START = 2;
+  const MIN_PLAYERS_TO_START = 3;   // 含房主
 
   // 道具文字只是占位，之後依你的遊戲規則再改
   const ITEMS = [
@@ -286,7 +286,7 @@
     screen.querySelector("[data-room-code]").textContent = room.code;
     screen.querySelector("[data-room-code-center]").textContent = room.code;
     screen.querySelector("[data-room-host]").textContent = `房主：${room.hostName}`;
-    screen.querySelector("[data-room-count]").textContent = `${state.players.length} / ${room.maxPlayers}`;
+    screen.querySelector("[data-room-count]").textContent = String(state.players.length);
     syncAudioLabel();
   }
 
@@ -386,7 +386,9 @@
 
     if (!inGame()) {
       status.textContent = count >= max ? "人數已滿" : "等待玩家加入";
-      hint.textContent = `還差 ${Math.max(0, max - count)} 位玩家 ・ 目前 ${count} / ${max}`;
+      hint.textContent = count < MIN_PLAYERS_TO_START
+        ? `還差 ${MIN_PLAYERS_TO_START - count} 位即可開始 ・ 目前 ${count} 人`
+        : `目前 ${count} 人`;
     } else if (isPlaying()) {
       const { table } = state;
       const clockwise = table.direction === 1;

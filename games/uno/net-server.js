@@ -18,7 +18,8 @@
   const { ACTIONS: A, EVENTS: E } = P;
 
   const TURN_SECONDS = 15;
-  const MIN_PLAYERS = 2;
+  const MIN_PLAYERS = 2;       // 對局中少於這個人數就結束
+  const MIN_TO_START = 3;      // 開始遊戲所需人數（含房主）
   const WIN_SCORE = 500;
   const HB_MS = 25000;        // 心跳間隔
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
@@ -313,7 +314,7 @@
       case A.START:
         if (!isHost) return { error: "not_host", message: "只有房主可以開始遊戲" };
         if (r.phase !== "waiting") return null;
-        if (r.players.length < MIN_PLAYERS) return { error: "few_players", message: "至少需要 2 位玩家" };
+        if (r.players.length < MIN_TO_START) return { error: "few_players", message: `至少需要 ${MIN_TO_START} 位玩家` };
         r.round = 0; r.totals = {}; r.wins = {};
         dealRound(ctx, true);
         return true;
