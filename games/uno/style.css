@@ -610,3 +610,15 @@ body:not(.is-room-browser) .page-footer { display: none; }
 .head-card.yellow { background: radial-gradient(circle at 50% 60%, rgba(245, 166, 35, .35), rgba(245, 166, 35, .07) 70%); }
 .head-card.green { background: radial-gradient(circle at 50% 60%, rgba(42, 138, 86, .38), rgba(42, 138, 86, .08) 70%); }
 .head-card img { height: 78px; width: auto; transform: rotate(-8deg); filter: drop-shadow(0 5px 8px rgba(0, 0, 0, .35)); }
+
+/* ===== 房間ID / 密碼大字、重新產生、刪除房間 ===== */
+.text-field.big-code { height: 68px; padding: 0 52px 0 calc(52px + .2em); font-size: 32px; font-weight: 850; letter-spacing: .2em; text-align: center; }
+.text-field.big-code::placeholder { font-size: 14px; font-weight: 500; letter-spacing: 0; }
+input#create-room-password.big-code, input#join-room-password.big-code { padding: 0 8px 0 calc(8px + .2em); }
+.code-regen { position: relative; }
+.code-regen .big-code { cursor: pointer; }
+.regen-button { position: absolute; top: 13px; right: 10px; width: 42px; height: 42px; border: 1px solid rgba(247, 240, 220, .35); border-radius: 9px; background: transparent; color: #f6c36b; font-size: 24px; cursor: pointer; }
+.regen-button:hover { background: rgba(247, 240, 220, .1); }
+.room-delete-button { margin: -8px 16px 14px; height: 34px; border: 1px solid rgba(226, 62, 87, .6); border-radius: 8px; background: transparent; color: #ff8a9c; font-size: 13px; font-weight: 750; cursor: pointer; }
+.room-delete-button.is-armed { background: #e23e57; color: #fff; }
+#resume-modal-intro, #password-modal-intro, .toast { overflow-wrap: anywhere; }

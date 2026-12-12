@@ -102,6 +102,7 @@
     perm: "沒有權限：請先在 Firebase 開放 UNO 房間規則。",
     gone: "找不到這組代碼的房間，可能已經關閉了。",
     pass: "密碼錯誤，請再試一次。",
+    owner: "只有房主可以刪除房間。",
     full: "這個房間已滿，試試其他房間吧。",
     started: "這個房間已經開始遊戲了，等下一局再加入吧。",
     exists: "房間代碼重複，請再試一次。",
@@ -574,7 +575,7 @@
       }
 
       // 房間有密碼：彈出密碼視窗，由伺服器驗證密碼
-      if (room.locked && !room.mine && enteredPassword === undefined) {
+      if (room.locked && !room.mine && !room.owner && enteredPassword === undefined) {
         openModal("password", room.code);
         return;
       }
@@ -702,7 +703,7 @@
     const nameLine = makeElement("div", "room-name-line");
     const name = makeElement("strong", "room-name", room.name);
     const badge = makeElement("span", `room-badge ${visibility.badgeClass}`, visibility.label);
-    const button = makeElement("button", "room-join-button", room.mine ? "回到房間" : room.phase !== "waiting" ? "遊戲中" : "加入房間");
+    const button = makeElement("button", "room-join-button", room.mine ? "回到房間" : room.phase !== "waiting" ? "遊戲中" : room.owner ? "進入房間" : "加入房間");
 
     const art = createRoomArt(room, theme);
 
@@ -717,6 +718,16 @@
     button.setAttribute("aria-label", `加入房間 ${room.name}`);
 
     card.append(art, info, button);
+
+    // 只有房主看得到刪除鈕；連按兩次才刪除（遊戲 iframe 不能用 confirm()）
+    if (room.owner) {
+      const armed = state.armedDelete === room.code;
+      const remove = makeElement("button", `room-delete-button${armed ? " is-armed" : ""}`, armed ? "再按一次確認刪除" : "刪除房間");
+      remove.type = "button";
+      remove.dataset.deleteCode = room.code;
+      card.append(remove);
+    }
+
     return card;
   }
 
@@ -789,6 +800,43 @@
     return true;
   }
 
+  function handleDeleteClick(event) {
+    const trigger = event.target.closest("[data-delete-code]");
+
+    if (!trigger) {
+      return false;
+    }
+
+    const code = trigger.dataset.deleteCode;
+    window.clearTimeout(state.armTimer);
+
+    if (state.armedDelete !== code) {
+      state.armedDelete = code;
+      state.armTimer = window.setTimeout(() => { state.armedDelete = null; renderRooms(); }, 3000);
+      renderRooms();
+      return true;
+    }
+
+    state.armedDelete = null;
+    renderRooms();
+    NET.deleteRoom(code).then(result => {
+      showToast(result.ok ? "房間已刪除。" : netError(result), result.ok ? "success" : "error");
+    });
+    return true;
+  }
+
+  function regenerateRoomCode() {
+    const current = dom.createRoomId.value;
+    let code = getUniqueRoomCode();
+
+    while (code === current) {
+      code = getUniqueRoomCode();
+    }
+
+    dom.createRoomId.value = code;
+    sound.tap();
+  }
+
   function handleShowRoomsClick(event) {
     const trigger = event.target.closest("[data-show-rooms]");
 
@@ -846,6 +894,15 @@
 
     if (event.target.closest("[data-resume-discard]")) {
       leaveOldRoom();
+      return;
+    }
+
+    if (event.target.closest("[data-regen-code]")) {
+      regenerateRoomCode();
+      return;
+    }
+
+    if (handleDeleteClick(event)) {
       return;
     }
 

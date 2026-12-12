@@ -131,14 +131,17 @@
       </div>
       <form id="create-room-form" class="modal-form">
         <label class="field-label" for="create-room-name">房間名稱</label>
-        <input class="text-field" id="create-room-name" name="roomName" type="text" maxlength="20" placeholder="例如：今晚不准放水" required>
+        <input class="text-field" id="create-room-name" name="roomName" type="text" placeholder="例如：今晚不准放水" required>
 
         <label class="field-label" for="create-room-id">房間ID</label>
-        <input class="text-field code-field" id="create-room-id" name="roomId" type="text" inputmode="numeric" readonly tabindex="-1">
+        <div class="code-regen">
+          <input class="text-field big-code" id="create-room-id" name="roomId" type="text" readonly tabindex="-1" data-regen-code title="點一下重新產生">
+          <button class="regen-button" type="button" data-regen-code aria-label="重新產生房間ID" title="重新產生">↻</button>
+        </div>
 
 
         <label class="field-label" for="create-room-password">房間密碼 <small class="field-optional">（選填，6 位數字，設定後為私人房間）</small></label>
-        <input class="text-field" id="create-room-password" name="roomPassword" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="不填則為公開房間；或輸入 6 位數字" autocomplete="new-password">
+        <input class="text-field big-code" id="create-room-password" name="roomPassword" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="不填則為公開房間；或輸入 6 位數字" autocomplete="off">
 
         <button class="button button-primary modal-submit" type="submit"><span>建立房間</span><span class="button-arrow">↗</span></button>
       </form>
@@ -162,7 +165,7 @@
       <p class="modal-intro" id="password-modal-intro">請輸入房間密碼才能加入。</p>
       <form id="join-password-form" class="modal-form">
         <label class="field-label" for="join-room-password">房間密碼</label>
-        <input class="text-field" id="join-room-password" name="roomPassword" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="輸入 6 位數字密碼" autocomplete="off" required>
+        <input class="text-field big-code" id="join-room-password" name="roomPassword" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="輸入 6 位數字密碼" autocomplete="off" required>
         <button class="button button-primary join-submit" type="submit"><span>確認加入</span><span class="button-arrow">↗</span></button>
       </form>
     </section>

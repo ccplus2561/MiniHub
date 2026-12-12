@@ -23,7 +23,6 @@
   const HB_MS = 25000;        // 心跳間隔
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
   const GRACE_MS = 6000;      // 輪到別人且超時後，多等幾秒才代為出牌
-  const ALIVE_MS = 5 * 60000; // 房間超過這麼久沒有任何寫入 = 不在列表顯示
   const EVENT_KEEP = 12;
   const ITEM_START = { draw_ten: 1, mirror_shield: 2, rotation: 1, swap_hand: 1 };
   const WAIT_MS = 8000;
@@ -116,6 +115,8 @@
   }
 
   const idxOf = (room, id) => room.players.findIndex(p => p.id === id);
+  // 可以開始 / 再開一局的人：房主；房主不在房內時由第一位玩家代理
+  const starterOf = room => (idxOf(room, room.hostId) >= 0 || !room.players.length ? room.hostId : room.players[0].id);
   const nameOf = (room, id) => { const p = room.players.find(x => x.id === id); return p ? p.name : "玩家"; };
   const privOf = (ctx, uid) => (ctx.priv[uid] || (ctx.priv[uid] = { hand: [], items: {}, hv: 0 }));
   const stepIdx = (room, from, steps) => { const n = room.players.length; return ((from + room.table.direction * steps) % n + n) % n; };
@@ -259,11 +260,10 @@
     r.players.splice(i, 1);
     r.memberUids = (r.memberUids || []).filter(u => u !== uid);
     ev(ctx, { type: E.PLAYER_LEFT, playerId: uid, name: pl.name });
-    if (!r.players.length) { ctx.deleteRoom = true; return true; }
-    if (r.hostId === uid) {
-      r.hostId = r.players[0].id;
-      r.hostName = r.players[0].name;
-      ev(ctx, { type: E.HOST_CHANGED, fromId: uid, toId: r.hostId });
+    // 房主離開或房間沒人都保留房間；沒人時重置成等待中
+    if (!r.players.length) {
+      r.phase = "waiting"; r.round = 0; r.table = null; r.results = null; r.totals = {}; r.wins = {};
+      return true;
     }
     if (r.phase === "playing") {
       if (r.players.length < MIN_PLAYERS) finishRound(ctx, r.players[0].id, "game");
@@ -300,7 +300,7 @@
     const i = idxOf(r, uid);
     if (action.type !== A.LEAVE && i < 0) return { error: "not_member", message: "你不在這個房間裡" };
     const me_ = r.players[i];
-    const isHost = r.hostId === uid;
+    const isHost = starterOf(r) === uid;
     const myTurn = r.phase === "playing" && r.table && r.table.turnPlayerId === uid;
 
     switch (action.type) {
@@ -427,7 +427,7 @@
         const hand = room.phase === "waiting" || !priv ? [] : priv.hand;
         return {
           version: P.VERSION,
-          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: room.maxPlayers, hostId: room.hostId, phase: room.phase, round: room.round },
+          room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: room.maxPlayers, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, round: room.round },
           meId: uid,
           players: room.players.map(p => ({
             id: p.id, name: p.name, isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
@@ -546,9 +546,8 @@
   // ================================
   const toLobby = r => ({
     id: r.code, code: r.code, name: r.name, host: r.hostName, players: r.players.length, maxPlayers: r.maxPlayers,
-    visibility: r.visibility, locked: Boolean(r.passHash), phase: r.phase, mine: r.players.some(p => p.id === me().uid), theme: r.theme || null, at: r.at
+    visibility: r.visibility, locked: Boolean(r.passHash), phase: r.phase, mine: r.players.some(p => p.id === me().uid), owner: r.hostId === me().uid, theme: r.theme || null, at: r.at
   });
-  const alive = r => Date.now() - r.at < ALIVE_MS;
 
   async function createRoom({ name, code, password, theme, maxPlayers }) {
     const m = me();
@@ -572,14 +571,14 @@
     if (!cur) return { ok: false, error: "gone" };
     const member = cur.players.some(p => p.id === m.uid);
     let hash = "";
-    if (cur.passHash && !member) {
+    if (cur.passHash && !member && cur.hostId !== m.uid) {
       hash = await hashPass(String(password || ""), cur.passSalt || "");
       if (hash !== cur.passHash) return { ok: false, error: "pass" };
     }
     const res = await run(c => c.run(code, () => ({}), ctx => {
       const r = ctx.room, p = r.players.find(x => x.id === m.uid);
       if (p) { p.connected = true; p.hb = (p.hb || 0) + 1; return true; }
-      if (r.passHash && r.passHash !== hash) return { error: "pass" };
+      if (r.passHash && r.hostId !== m.uid && r.passHash !== hash) return { error: "pass" };
       if (r.phase !== "waiting") return { error: "started" };
       if (r.players.length >= r.maxPlayers) return { error: "full" };
       r.players.push({ id: m.uid, name: m.name, isReady: false, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 });
@@ -593,17 +592,18 @@
   const api_ = {
     available: () => Boolean(api()),
     me,
-    subscribeRooms: cb => watch((c, onErr) => c.subscribeList(rows => cb(rows.filter(alive).map(toLobby)), onErr)),
+    subscribeRooms: cb => watch((c, onErr) => c.subscribeList(rows => cb(rows.map(toLobby)), onErr)),
     getRoom: safe(async code => { const r = await run(c => c.get(code)); return r ? { ok: true, room: toLobby(r) } : { ok: false, error: "gone" }; }),
     mine: safe(async () => {
       const uid = me().uid;
       if (!uid) return { ok: true, rooms: [] };
       const rows = await run(c => c.mine(uid), 5000, 3000);   // 只是檢查有沒有舊房間，不要讓它卡住建立流程
-      return { ok: true, rooms: rows.filter(alive).sort((a, b) => b.at - a.at).map(toLobby) };
+      return { ok: true, rooms: rows.sort((a, b) => b.at - a.at).map(toLobby) };
     }),
     createRoom: safe(createRoom),
     joinRoom: safe(joinRoom),
     leaveRoom: safe(code => exec(code, { type: A.LEAVE })),
+    deleteRoom: safe(code => run(c => c.remove(code))),
     connect
   };
   window.UnoNet = Object.freeze(api_);

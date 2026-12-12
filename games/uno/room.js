@@ -156,7 +156,8 @@
 
   const playerById = id => state.players.find(player => player.id === id) || null;
   const getMe = () => playerById(state.meId);
-  const isHost = () => state.room.hostId === state.meId;
+  const isHost = () => state.room.starterId === state.meId;   // 能開始遊戲的人
+  const isOwner = () => state.room.hostId === state.meId;    // 建立房間的房主
   const inGame = () => state.room.phase !== "waiting";
   const isPlaying = () => state.room.phase === "playing" && Boolean(state.table);
   const isMyTurn = () => isPlaying() && state.table.turnPlayerId === state.meId;
@@ -284,7 +285,7 @@
     badge.classList.toggle("is-private", isPrivate);
     screen.querySelector("[data-room-code]").textContent = room.code;
     screen.querySelector("[data-room-code-center]").textContent = room.code;
-    screen.querySelector("[data-room-host]").textContent = `房主：${nameOf(room.hostId)}`;
+    screen.querySelector("[data-room-host]").textContent = `房主：${room.hostName}`;
     screen.querySelector("[data-room-count]").textContent = `${state.players.length} / ${room.maxPlayers}`;
     syncAudioLabel();
   }
@@ -432,7 +433,7 @@
     const button = screen.querySelector("[data-room-start]");
     const hint = screen.querySelector("[data-room-start-hint]");
     const count = state.players.length;
-    const guests = state.players.filter(player => player.id !== state.room.hostId);
+    const guests = state.players.filter(player => player.id !== state.room.starterId);
     const readyCount = guests.filter(player => player.isReady).length;
 
     if (isHost()) {
@@ -448,7 +449,7 @@
       button.textContent = ready ? "取消準備" : "準備";
       button.disabled = false;
       button.classList.toggle("is-ready", !ready);
-      hint.textContent = ready ? `已準備，等待房主「${nameOf(state.room.hostId)}」開始` : "按下準備，讓房主知道你好了";
+      hint.textContent = ready ? `已準備，等待「${nameOf(state.room.starterId)}」開始` : "按下準備，讓房主知道你好了";
     }
   }
 
@@ -1167,9 +1168,8 @@
       return;
     }
     let intro = `確定要離開「${state.room.name}」嗎？`;
-    const nextHost = others[0];
     if (inGame()) intro = "遊戲還在進行中，現在離開會被視為棄權，這一局無法再加入。";
-    else if (isHost() && nextHost) intro = `你是房主，離開後房主會移交給「${nextHost.name}」。`;
+    else if (isOwner()) intro = "你是房主，離開後房間仍會保留，可隨時從所有房間回來。";
 
     const actions = el("div", "ov-actions");
     actions.appendChild(overlayButton("留下來", "is-ghost", { ovClose: "" }));

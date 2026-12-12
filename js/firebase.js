@@ -690,11 +690,9 @@ const ooxx = {
    games/uno/rooms/{房號}/priv/{uid}  每位玩家自己的手牌與道具
    games/uno/rooms/{房號}/priv/_deck  牌堆（抽牌用）
    所有操作都用交易（讀房間 → 依需要讀手牌 / 牌堆 → 寫回），所以每個人看到的牌桌一定一致。 */
-const UNO_TTL = 12 * 3600000, UNO_MAX = 100;
 const unoRef = c => F.doc(F.db, "games", "uno", "rooms", String(c));
 const unoPrivRef = (c, u) => F.doc(F.db, "games", "uno", "rooms", String(c), "priv", String(u));
 const unoRoom = (c, x) => (x ? { ...x, code: String(c), at: Number(x.at) || 0 } : null);
-const unoLive = r => !!r && Date.now() - r.at < UNO_TTL;
 const unoPlain = o => JSON.parse(JSON.stringify(o));   // 同 OOXX：iframe 建立的物件寫入前要轉成這個 window 的純物件
 const uno = {
   on: roomsOn,
@@ -702,9 +700,9 @@ const uno = {
   // 即時監聽房間列表：cb(room[])
   subscribeList(cb, onErr) {
     if (!roomsOn()) return null;
-    return F.onSnapshot(F.query(F.collection(F.db, "games", "uno", "rooms"), F.orderBy("at", "desc"), F.limit(UNO_MAX)), s => {
+    return F.onSnapshot(F.query(F.collection(F.db, "games", "uno", "rooms"), F.orderBy("at", "desc")), s => {
       bump(s.size || 1, 0);
-      cb(s.docs.map(d => unoRoom(d.id, d.data())).filter(r => /^\d{6}$/.test(r.code) && unoLive(r)));
+      cb(s.docs.map(d => unoRoom(d.id, d.data())).filter(r => /^\d{6}$/.test(r.code)));
     }, err => { if (onErr) onErr(err); });
   },
   // 即時監聽單一房間：cb(room | null)；null = 房間已被刪除（快取中的「不存在」不算）
@@ -725,15 +723,14 @@ const uno = {
     if (!roomsOn()) return null;
     bump(1, 0);
     const s = await F.getDoc(unoRef(code));
-    const r = s.exists() ? unoRoom(s.id, s.data()) : null;
-    return unoLive(r) ? r : null;
+    return s.exists() ? unoRoom(s.id, s.data()) : null;
   },
-  // 我所在的房間（memberUids 含我）；回傳 { live, stale }，過期的由呼叫端決定要不要清
+  // 我所在的房間（memberUids 含我）
   async mine(uid) {
     if (!roomsOn()) return [];
     const s = await F.getDocs(F.query(F.collection(F.db, "games", "uno", "rooms"), F.where("memberUids", "array-contains", uid)));
     bump(s.size || 1, 0);
-    return s.docs.map(d => unoRoom(d.id, d.data())).filter(r => unoLive(r));
+    return s.docs.map(d => unoRoom(d.id, d.data()));
   },
   // 建立房間：房號重複 / 已存在回 "exists"
   async create(room) {
@@ -741,8 +738,23 @@ const uno = {
     bump(1, 1);
     return F.runTransaction(F.db, async tx => {
       const s = await tx.get(unoRef(room.code));
-      if (s.exists() && unoLive(unoRoom(s.id, s.data()))) return { ok: false, error: "exists" };
+      if (s.exists()) return { ok: false, error: "exists" };
       tx.set(unoRef(room.code), unoPlain(room));
+      return { ok: true };
+    });
+  },
+  // 刪除房間（只有房主）：連同手牌與牌堆一起刪
+  async remove(code) {
+    if (!roomsOn()) return { ok: false, error: "login" };
+    bump(1, 1);
+    return F.runTransaction(F.db, async tx => {
+      const s = await tx.get(unoRef(code));
+      if (!s.exists()) return { ok: true };
+      const room = s.data();
+      if (room.hostId !== F.auth.currentUser.uid) return { ok: false, error: "owner" };
+      (room.players || []).forEach(p => tx.delete(unoPrivRef(code, p.id)));
+      tx.delete(unoPrivRef(code, "_deck"));
+      tx.delete(unoRef(code));
       return { ok: true };
     });
   },
@@ -754,7 +766,7 @@ const uno = {
     return F.runTransaction(F.db, async tx => {
       const s = await tx.get(unoRef(code));
       const cur = s.exists() ? unoRoom(s.id, s.data()) : null;
-      if (!unoLive(cur)) return { ok: false, error: "gone" };
+      if (!cur) return { ok: false, error: "gone" };
       const need = plan(cur) || {};
       const ctx = { room: unoPlain(cur), priv: {}, deck: null, dirty: new Set(), deckDirty: false, deleteRoom: false };
       for (const u of need.uids || []) { const p = await tx.get(unoPrivRef(code, u)); ctx.priv[u] = p.exists() ? p.data() : null; }
