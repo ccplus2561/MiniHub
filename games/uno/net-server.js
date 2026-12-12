@@ -26,7 +26,7 @@
   // 房主可調整的遊戲設定，預設全部關閉
   // 四種道具卡各自獨立開關（舊房間的 items=true 視為四種全開）
   const ITEM_OPT = { draw_ten: "itemDrawTen", mirror_shield: "itemMirrorShield", rotation: "itemRotation", swap_hand: "itemSwapHand" };
-  const OPT_KEYS = [...Object.values(ITEM_OPT), "stack", "multiSkip", "multiReverse", "noActionFinish"];
+  const OPT_KEYS = [...Object.values(ITEM_OPT), "stack", "multiSkip", "multiReverse", "noActionFinish", "hint"];
   const optsOf = room => {
     const raw = room.opts || {};
     const legacy = raw.items === true && !Object.values(ITEM_OPT).some(k => k in raw);
@@ -614,7 +614,8 @@
             connected: p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
           })),
           table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0 } : null,
-          hand: hand.map(c => ({ id: c.id, face: c.face, playable: Boolean(myTurn && canPlay(room, c.face, hand.length)) })),
+          // 出牌提示（房主設定）：開啟 = 只有能出的牌 playable；關閉 = 輪到我時每張都能點，不透露哪些能出（真正能不能出仍由伺服器判斷）
+          hand: hand.map(c => ({ id: c.id, face: c.face, playable: Boolean(myTurn && (optsOf(room).hint ? canPlay(room, c.face, hand.length) : true)) })),
           items: Object.fromEntries(enabledItems(room).map(k => [k, priv && room.phase !== "waiting" && priv.items && priv.items[k] != null ? priv.items[k] : ITEM_START[k]])),
           results: room.results ? clone(room.results) : null
         };

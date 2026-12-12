@@ -35,12 +35,13 @@
     rotation: "所有人手牌傳給下一位",
     swap_hand: "和指定玩家交換手牌"
   };
-  const OTHER_ICONS = { stack: "📚", multiSkip: "⛔", multiReverse: "🔄", noActionFinish: "🔢" };
+  const OTHER_ICONS = { stack: "📚", multiSkip: "⛔", multiReverse: "🔄", noActionFinish: "🔢", hint: "💡" };
   const SETTINGS = [
     { key: "stack", name: "疊加懲罰", desc: "+2 / +4 可以一直往下接，接不了的人抽全部" },
     { key: "multiSkip", name: "連出禁止卡", desc: "一次打出多張，依張數禁止後面的玩家" },
     { key: "multiReverse", name: "連出迴轉卡", desc: "一次打出多張，每張各迴轉一次" },
-    { key: "noActionFinish", name: "禁止功能牌收尾", desc: "最後一張只能是數字牌" }
+    { key: "noActionFinish", name: "禁止功能牌收尾", desc: "最後一張只能是數字牌" },
+    { key: "hint", name: "出牌提示輔助", desc: "全員通用：亮出目前能出的牌（同數字、同顏色、萬用牌），不會提示該出哪張" }
   ];
 
   let screen = null;
@@ -630,8 +631,9 @@
       button.dataset.cardId = card.id;
       button.disabled = !playable;
       button.setAttribute("aria-label", cardLabel(card.face));
-      button.classList.toggle("is-playable", playable);
-      button.classList.toggle("is-dim", game && !playable);
+      const hintOn = Boolean(state.room.opts && state.room.opts.hint);   // 房主關閉提示時，不亮牌也不變暗
+      button.classList.toggle("is-playable", playable && hintOn);
+      button.classList.toggle("is-dim", game && hintOn && !playable);
       button.classList.toggle("is-selected", playable && ui.selectedId === card.id);
       button.style.setProperty("--rot", `${offset * rotStep}deg`);
       button.style.setProperty("--lift", `${offset * offset * liftStep}px`);

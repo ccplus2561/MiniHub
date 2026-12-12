@@ -840,3 +840,7 @@ body.is-in-room .ambient { display: none; }
 @media (max-width: 720px) {
   .room-screen[data-view="god"] .table-felt { inset: 7%; border-width: 6px; }
 }
+
+/* 房主關閉出牌提示時：輪到我可以點任何一張牌（不亮牌、不變暗），是否合法由伺服器判斷 */
+.room-screen[data-phase="playing"] .hand-card:not(:disabled) { cursor: pointer; }
+.room-screen[data-phase="playing"] .hand-card:not(:disabled):hover { --sel: -14px; }
