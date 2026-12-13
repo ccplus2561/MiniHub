@@ -26,7 +26,7 @@
   // 房主可調整的遊戲設定，預設全部關閉
   // 四種道具卡各自獨立開關（舊房間的 items=true 視為四種全開）
   const ITEM_OPT = { draw_ten: "itemDrawTen", mirror_shield: "itemMirrorShield", rotation: "itemRotation", swap_hand: "itemSwapHand" };
-  const OPT_KEYS = [...Object.values(ITEM_OPT), "stack", "multiSkip", "multiReverse", "noActionFinish", "hint"];
+  const OPT_KEYS = [...Object.values(ITEM_OPT), "stack", "multiSkip", "multiReverse", "noActionFinish", "hint", "drawPlay"];
   const optsOf = room => {
     const raw = room.opts || {};
     const legacy = raw.items === true && !Object.values(ITEM_OPT).some(k => k in raw);
@@ -189,7 +189,19 @@
   const starterOf = room => (idxOf(room, room.hostId) >= 0 || !room.players.length ? room.hostId : (humansOf(room)[0] || room.players[0]).id);
   const nameOf = (room, id) => { const p = room.players.find(x => x.id === id); return p ? p.name : "玩家"; };
   const privOf = (ctx, uid) => (ctx.priv[uid] || (ctx.priv[uid] = { hand: [], items: {}, hv: 0 }));
-  const stepIdx = (room, from, steps) => { const n = room.players.length; return ((from + room.table.direction * steps) % n + n) % n; };
+  // 已出完牌的玩家（名次記在 table.finished，依出完順序）：不再輪到、不能當道具目標，但座位與連線仍保留
+  const isDone = (room, id) => Boolean(room.table && (room.table.finished || []).includes(id));
+  const activeOf = room => room.players.filter(p => !isDone(room, p.id));
+  // 依目前方向往後數 steps 位「還在玩」的玩家（自動跳過已出完牌的人）
+  const stepIdx = (room, from, steps) => {
+    const n = room.players.length, dir = room.table.direction;
+    let i = from;
+    for (let k = 0; k < steps; k += 1) {
+      let guard = 0;
+      do { i = ((i + dir) % n + n) % n; guard += 1; } while (isDone(room, room.players[i].id) && guard <= n);
+    }
+    return i;
+  };
 
   function ev(ctx, event) {
     const r = ctx.room;
@@ -293,7 +305,7 @@
     t.topCard = { id: card.id, face: card.face };
     t.currentColor = P.cardColor(card.face) || chosenColor;
     const symbol = P.cardSymbol(card.face);
-    if (symbol === "reverse" && r.players.length > 2) { if (count % 2) t.direction *= -1; return 1; }
+    if (symbol === "reverse" && activeOf(r).length > 2) { if (count % 2) t.direction *= -1; return 1; }
     if (symbol === "skip" || symbol === "reverse") return count + 1;
     if (symbol === "plus2" || symbol === "wild_draw4") {
       if (optsOf(r).stack) {
@@ -309,28 +321,63 @@
     return 1;
   }
 
-  function finishRound(ctx, winnerId, forceKind) {
-    const r = ctx.room;
-    const left = p => p.handCount || 0;
-    const winner = r.players.find(p => p.id === winnerId) || r.players[0];
-    const losers = r.players.filter(p => p !== winner).sort((a, b) => left(a) - left(b));
-    const gained = losers.reduce((sum, p) => sum + left(p) * 10, 0) || 85;
+  // 第一名的得分：「第一位出完牌的那一刻」其他人剩牌 × 10（沒人剩牌 = 85）。
+  // 先記在 table.firstFinish，回合真正結束（或房主中途結束遊戲）時才一次計入總分，這樣第一名被駁回收回時不會多算
+  function bankScore(ctx, fallbackWinner) {
+    const r = ctx.room, t = r.table;
     r.totals = r.totals || {}; r.wins = r.wins || {};
-    r.totals[winner.id] = (r.totals[winner.id] || 0) + gained;
-    r.wins[winner.id] = (r.wins[winner.id] || 0) + 1;
-    const kind = forceKind || (r.totals[winner.id] >= WIN_SCORE ? "game" : "round");
+    let id = null, gained = 0;
+    if (t && t.firstFinish) { id = t.firstFinish.id; gained = t.firstFinish.gained; t.firstFinish = null; }
+    else if (fallbackWinner) {   // 沒有人出完牌就結束（例如其他人都離開）：贏家 = 最後留下的人
+      id = fallbackWinner.id;
+      gained = r.players.filter(p => p !== fallbackWinner).reduce((sum, p) => sum + (p.handCount || 0) * 10, 0) || 85;
+    } else return null;
+    r.totals[id] = (r.totals[id] || 0) + gained;
+    r.wins[id] = (r.wins[id] || 0) + 1;
+    return { id, gained };
+  }
+
+  // 回合結束：名次 = 出完牌的順序，最後還在玩的人依剩牌數排在後面
+  function finishRound(ctx, forceKind, forceWinnerId) {
+    const r = ctx.room, t = r.table || {};
+    const left = p => p.handCount || 0;
+    const done = (t.finished || []).map(id => r.players.find(p => p.id === id)).filter(Boolean);
+    const rest = r.players.filter(p => !done.includes(p)).sort((a, b) => left(a) - left(b));
+    const order = [...done, ...rest];
+    const first = (forceWinnerId && r.players.find(p => p.id === forceWinnerId)) || order[0] || r.players[0];
+    const banked = bankScore(ctx, first);
+    const winner = r.players.find(p => p.id === banked.id) || first;
+    const kind = forceKind || (r.totals[banked.id] >= WIN_SCORE ? "game" : "round");
     const ordered = kind === "game"
       ? [...r.players].sort((a, b) => (b === winner) - (a === winner) || (r.totals[b.id] || 0) - (r.totals[a.id] || 0))
-      : [winner, ...losers];
+      : order;
     r.results = {
       kind, round: r.round, winnerId: winner.id,
       rows: ordered.map((p, i) => ({
-        playerId: p.id, rank: i + 1, cardsLeft: p === winner ? 0 : left(p), roundScore: p === winner ? gained : 0,
+        playerId: p.id, rank: i + 1, cardsLeft: done.includes(p) ? 0 : left(p), roundScore: p.id === banked.id ? banked.gained : 0,
         totalScore: r.totals[p.id] || 0, wins: r.wins[p.id] || 0
       }))
     };
     r.phase = kind === "game" ? "gameEnd" : "roundEnd";
     r.paused = false; r.autoPaused = false;
+  }
+  // 玩家出完牌：記名次、退出出牌順序；只剩一位還在玩時整個回合結束。回傳 true = 回合已結束
+  function finishPlayer(ctx, uid) {
+    const r = ctx.room, t = r.table, pr = privOf(ctx, uid);
+    if (pr.hand.length) {   // 例如累積懲罰被護盾反彈回來：這些牌丟回棄牌堆，名次不受影響
+      ctx.deck.discard.push(...pr.hand.map(c => ({ id: c.id, face: c.face })));
+      ctx.deckDirty = true;
+      pr.hand = [];
+      touch(ctx, uid);
+    }
+    t.finished = t.finished || [];
+    if (!t.finished.length && !t.firstFinish) {
+      t.firstFinish = { id: uid, gained: r.players.filter(p => p.id !== uid).reduce((sum, p) => sum + (p.handCount || 0) * 10, 0) || 85 };
+    }
+    t.finished.push(uid);
+    ev(ctx, { type: E.NOTICE, text: `${nameOf(r, uid)} 第 ${t.finished.length} 名出完牌！` });
+    if (activeOf(r).length <= 1) { finishRound(ctx); return true; }
+    return false;
   }
   // 房主結束遊戲：有人得過分 → 依目前總分結算；還沒有人得分 → 直接回等待室
   function endGame(ctx) {
@@ -338,6 +385,7 @@
     r.paused = false; r.autoPaused = false;
     if (r.table) { r.table.lastPlay = null; r.table.dispute = null; }
     r.totals = r.totals || {}; r.wins = r.wins || {};
+    bankScore(ctx, null);   // 本回合已有人出完牌：他的得分算進去
     if (!Object.values(r.totals).some(v => v > 0)) {
       r.phase = "waiting"; r.round = 0; r.table = null; r.results = null; r.totals = {}; r.wins = {};
       r.players.forEach(p => { p.handCount = 0; p.saidUno = false; p.isReady = false; p.hv = (p.hv || 0) + 1; ctx.priv[p.id] = null; ctx.dirty.add(p.id); });
@@ -374,6 +422,7 @@
       topCard: { id: start.id, face: start.face }, currentColor: P.cardColor(start.face), direction: 1,
       turnPlayerId: (starter || r.players[rolled]).id,
       turnSeconds: TURN_SECONDS, turnStartedAt: Date.now(), drawPileCount: 0, drew: false,
+      finished: [], firstFinish: null,   // 出完牌的名次（依順序）、第一名的待入帳得分
       history: [{ face: start.face, by: null, color: P.cardColor(start.face) }]   // 出牌紀錄（最近 10 張，最後一筆 = 桌上這張）
     };
     // 每人從洗好的牌堆依序拿 7 張（同一副牌、同一個交易，所以不可能重複）
@@ -415,7 +464,8 @@
       return true;
     }
     if (r.phase === "playing") {
-      if (r.players.length < MIN_PLAYERS) finishRound(ctx, r.players[0].id, "game");
+      if (r.players.length < MIN_PLAYERS) finishRound(ctx, "game", r.players[0].id);
+      else if (activeOf(r).length <= 1) finishRound(ctx);   // 還在玩的人只剩一位（或沒有）：回合結束
       else if (wasTurn) { r.table.turnPlayerId = nextId; r.table.turnStartedAt = Date.now(); r.table.drew = false; }
     } else if (r.results) {
       r.results.rows = r.results.rows.filter(row => idxOf(r, row.playerId) >= 0).map((row, n) => ({ ...row, rank: n + 1 }));
@@ -520,7 +570,7 @@
     s += hand.filter(c => P.cardColor(c.face) === col).length * 3;   // 手上這個顏色越多，之後越不容易卡住
     if (sym === "plus2") s += next <= 3 ? 35 : 5;
     else if (sym === "skip") s += next <= 2 ? 35 : 4;
-    else if (sym === "reverse") s += r.players.length === 2 ? (next <= 2 ? 35 : 4) : (next <= 2 && prev > 2 ? 30 : 3);
+    else if (sym === "reverse") s += activeOf(r).length === 2 ? (next <= 2 ? 35 : 4) : (next <= 2 && prev > 2 ? 30 : 3);
     return s;
   }
 
@@ -541,7 +591,7 @@
     const enabled = enabledItems(r);
     for (let guard = 0; guard < 6; guard += 1) {
       const p = pr(), mine = p.hand.length;
-      const lowest = r.players.filter(x => x.id !== botId).reduce((a, b) => ((a.handCount || 0) <= (b.handCount || 0) ? a : b));
+      const lowest = r.players.filter(x => x.id !== botId && !isDone(r, x.id)).reduce((a, b) => ((a.handCount || 0) <= (b.handCount || 0) ? a : b));
       let used = false;
       for (const key of enabled) {
         if (!(p.items && p.items[key] > 0)) continue;
@@ -786,10 +836,12 @@
         ev(ctx, { type: E.CARD_PLAYED, playerId: uid, card: { id: card.id, face: card.face }, chosenColor: action.chosenColor || null });
         const steps = applyCard(ctx, uid, card, action.chosenColor, count);
         r.table.history = (r.table.history || []).concat({ face: card.face, by: uid, color: P.cardColor(card.face) || action.chosenColor || null, ...(count > 1 ? { count } : {}) }).slice(-HISTORY_KEEP);
-        if (!pr.hand.length) {
+        let roundOver = false;
+        if (!pr.hand.length) {   // 出完牌：退出出牌順序，其他人繼續玩到只剩一位
           if (r.table.pending) takePending(ctx, r.players[stepIdx(r, idxOf(r, uid), 1)].id);
-          finishRound(ctx, uid);
-        } else setTurn(ctx, steps);
+          roundOver = finishPlayer(ctx, uid);
+        }
+        if (!roundOver) setTurn(ctx, steps);
         if (r.phase === "playing") {   // 開放裁判：下一位玩家出手前，其他人可以駁回這手牌或抓 UNO
           ctx.deck.undo = undo; ctx.deckDirty = true;
           r.table.lastPlay = { by: uid, face: card.face, n: undo.n };
@@ -804,8 +856,8 @@
         if (r.table.drew) { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: "略過這一手，換下一位" }); return true; }
         drawCards(ctx, uid, 1);
         const drawn = privOf(ctx, uid).hand[me_.handCount - 1];
-        if (drawn && canPlay(r, drawn.face, me_.handCount)) r.table.drew = true;
-        else { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: "抽到的牌不能出，換下一位" }); }
+        if (optsOf(r).drawPlay && drawn && canPlay(r, drawn.face, me_.handCount)) r.table.drew = true;   // 房主開啟「抽牌可出牌」：抽到能出的牌可以立刻出
+        else { setTurn(ctx, 1); ev(ctx, { type: E.NOTICE, text: optsOf(r).drawPlay ? "抽到的牌不能出，換下一位" : "抽牌後換下一位" }); }
         return true;
       }
       case A.UNO:
@@ -822,7 +874,7 @@
         if (r.table.pending && key !== "mirror_shield") return { error: "pending", message: "請先接牌或抽取累積的懲罰" };
         if (!P.ITEM_KEYS.includes(key) || !(pr.items[key] > 0)) return { error: "no_item", message: "這個道具已經用完了" };
         const needsTarget = key === "draw_ten" || key === "swap_hand";
-        const target = needsTarget ? r.players.find(p => p.id === action.targetId && p.id !== uid) : null;
+        const target = needsTarget ? r.players.find(p => p.id === action.targetId && p.id !== uid && !isDone(r, p.id)) : null;
         if (needsTarget && !target) return { error: "need_target", message: "請先選一位玩家" };
         pr.items[key] -= 1;
         ctx.dirty.add(uid);
@@ -836,10 +888,11 @@
         } else if (key === "rotation") {
           const hands = r.players.map(p => privOf(ctx, p.id).hand);
           r.players.forEach((p, n) => {
-            // 每個人的手牌傳給「下一位」（依目前方向）
+            if (isDone(r, p.id)) return;
+            // 每個人的手牌傳給「下一位還在玩的人」（依目前方向）
             privOf(ctx, r.players[stepIdx(r, n, 1)].id).hand = hands[n];
           });
-          r.players.forEach(p => touch(ctx, p.id));
+          r.players.forEach(p => { if (!isDone(r, p.id)) touch(ctx, p.id); });
         }
         return true;
       }
@@ -863,6 +916,7 @@
         const t = r.table;
         if (r.phase !== "playing" || !t) return null;
         if (t.dispute) return { error: "disputed", message: "裁判爭議處理中，請稍候" };
+        if (isDone(r, uid)) return { error: "finished", message: "你已經出完牌了，不能抓 UNO" };
         const target = r.players.find(p => p.id === action.targetId);
         if (!target || target.id === uid) return { error: "no_target", message: "找不到可以抓的玩家" };
         // 只能在「下一位玩家出手前」抓，而且對方要剛好剩 1 張
@@ -945,6 +999,7 @@
           swapOut: swaps[uid] && room.players.some(p => p.id === swaps[uid].to) ? { toId: swaps[uid].to, at: swaps[uid].at } : null,
           players: room.players.map(p => ({
             id: p.id, name: p.name, seat: seatMap.get(p), bot: Boolean(p.bot), isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
+            place: room.table ? (room.table.finished || []).indexOf(p.id) + 1 : 0,
             connected: Boolean(p.bot) || p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
           })),
           table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0, history: (room.table.history || []).map(h => ({ ...h })),

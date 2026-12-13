@@ -35,12 +35,13 @@
     rotation: "所有人手牌傳給下一位",
     swap_hand: "和指定玩家交換手牌"
   };
-  const OTHER_ICONS = { stack: "📚", multiSkip: "⛔", multiReverse: "🔄", noActionFinish: "🔢", hint: "💡" };
+  const OTHER_ICONS = { stack: "📚", multiSkip: "⛔", multiReverse: "🔄", noActionFinish: "🔢", hint: "💡", drawPlay: "📥" };
   const SETTINGS = [
     { key: "stack", name: "疊加懲罰", desc: "+2 / +4 可以一直往下接，接不了的人抽全部" },
     { key: "multiSkip", name: "連出禁止卡", desc: "一次打出多張，依張數禁止後面的玩家" },
     { key: "multiReverse", name: "連出迴轉卡", desc: "一次打出多張，每張各迴轉一次" },
     { key: "noActionFinish", name: "禁止功能牌收尾", desc: "最後一張只能是數字牌" },
+    { key: "drawPlay", name: "抽牌後可出牌", desc: "抽到能出的牌可以立刻出；關閉時抽一張就換下一位" },
     { key: "hint", name: "出牌提示輔助", desc: "全員通用：亮出目前能出的牌（同數字、同顏色、萬用牌），不會提示該出哪張" }
   ];
 
@@ -400,7 +401,7 @@
   // 座位畫面只取決於這些資料；沒變（例如只是心跳）就不用整排重畫
   function seatSignature() {
     const turnId = isPlaying() ? state.table.turnPlayerId : "";
-    return JSON.stringify([inGame(), turnId, viewMode, state.meId, isSpectator(), state.room.hostId, state.players.map(p => [p.id, p.name, p.seat, p.isReady, p.handCount, p.connected, Boolean(p.bot)])]);
+    return JSON.stringify([inGame(), turnId, viewMode, state.meId, isSpectator(), state.room.hostId, state.players.map(p => [p.id, p.name, p.seat, p.isReady, p.handCount, p.connected, Boolean(p.bot), p.place || 0])]);
   }
   function handSignature() {
     const hintOn = Boolean(state.room.opts && state.room.opts.hint);
@@ -441,7 +442,10 @@
       seat.classList.add("is-empty");
     }
 
-    if (player && meta.showCount) {
+    if (player && player.place > 0) {   // 已出完牌：顯示名次，不再顯示剩牌數
+      seat.classList.add("is-done");
+      avatar.appendChild(el("span", "seat-place", `第${player.place}名`));
+    } else if (player && meta.showCount) {
       const badge = el("div", "seat-count");
       badge.appendChild(el("span", "mini-card"));
       badge.appendChild(el("b", "", String(player.handCount)));
@@ -739,10 +743,12 @@
     const myTurn = isMyTurn();
     const label = screen.querySelector("[data-room-turn-label]");
     if (isPlaying()) {
-      const base = myTurn ? "輪到你出牌！選一張發亮的牌" : `等待 ${nameOf(state.table.turnPlayerId)} 出牌…`;
+      const me0 = getMe();
+      const donePlace = me0 && me0.place > 0 ? me0.place : 0;
+      const base = donePlace ? `你第 ${donePlace} 名出完牌了，等其他人玩完（仍可駁回出牌）` : (myTurn ? "輪到你出牌！選一張發亮的牌" : `等待 ${nameOf(state.table.turnPlayerId)} 出牌…`);
       const info = [state.table.direction === 1 ? "順時針" : "逆時針", `顏色：${COLOR_LABELS[state.table.currentColor]}`, `牌堆 ${state.table.drawPileCount} 張`];
       if (state.table.pending) info.push(`累積 +${state.table.pending}`);
-      const short = `${state.table.direction === 1 ? "↻" : "↺"} ${myTurn ? "輪到你出牌" : `等待 ${nameOf(state.table.turnPlayerId)}`}${state.table.pending ? ` ・ 累積 +${state.table.pending}` : ""}`;
+      const short = `${state.table.direction === 1 ? "↻" : "↺"} ${donePlace ? `你第 ${donePlace} 名` : (myTurn ? "輪到你出牌" : `等待 ${nameOf(state.table.turnPlayerId)}`)}${state.table.pending ? ` ・ 累積 +${state.table.pending}` : ""}`;
       label.textContent = compactHandQuery.matches ? short : `${base} ・ ${info.join(" ・ ")}`;
       restartTimer(`${state.table.turnPlayerId}:${state.table.turnStartedAt}`);
     } else {
@@ -1887,7 +1893,7 @@
   // 2. 道具面板（可選目標）
   function openItems(pendingItem) {
     const myTurn = isMyTurn();
-    const others = getOthers();
+    const others = getOthers().filter(player => !(player.place > 0));
 
     if (pendingItem) {
       const list = el("div", "target-list");
@@ -2083,7 +2089,7 @@
       item.appendChild(text);
       right.appendChild(item);
     };
-    basic("🎯", "遊戲目標", "最先把手上的牌全部出完就贏下這一回合。");
+    basic("🎯", "遊戲目標", "最先把手上的牌全部出完就贏下這一回合；第一名出完後其他人繼續玩，直到只剩一位玩家才結算名次。");
     basic("🃏", "開局", "3–10 人同桌，每人先發 7 張牌，翻開牌堆頂一張當起始牌。");
     basic("🎨", "怎麼出牌", "輪到你時，出一張和場上最上面那張「同顏色、同數字或同符號」的牌；萬用牌隨時都能出。");
     // 圖示：出牌配對範例
@@ -2100,7 +2106,7 @@
       demo.appendChild(fig);
     });
     right.appendChild(demo);
-    basic("📥", "沒牌可出", "點牌堆抽 1 張；抽到的牌能出就可以立刻出，不能出（或不想出）就換下一位。");
+    basic("📥", "沒牌可出", opts.drawPlay ? "點牌堆抽 1 張；抽到的牌能出就可以立刻出，不能出（或不想出）就換下一位。" : "點牌堆抽 1 張，抽完就換下一位（本房未開啟「抽牌後可出牌」）。");
     basic("⏱", "時間限制", `每手 ${seconds} 秒，超時會自動抽牌並換下一位。`);
     basic("🔔", "喊 UNO！", "手牌剩 2 張以下時可按「UNO!」；剩 1 張卻沒喊，被抓到要抽 2 張。");
     basic("🏆", "計分", "贏家拿到其他人剩牌的分數（每張 10 分）；最先累積 500 分的人贏得整場遊戲。");
