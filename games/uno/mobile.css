@@ -240,3 +240,29 @@
   .room-screen[data-phase="playing"] .room-topbar .room-leave { min-height: 30px; padding: 0 9px; font-size: 13px; }
   .room-screen[data-phase="playing"] .room-topbar .room-leave span.room-leave-text { display: none; }
 }
+
+/* ================================
+   手牌放大 + 桌機版按鈕改貼在手牌上方（靠近牌，不再離兩側很遠）
+   ================================ */
+.room-screen[data-phase="playing"] { --hand-h: calc(var(--hand-card-w) * 1.3 + 62px); }
+@media (min-width: 721px) and (min-height: 561px) {
+  .room-screen[data-phase="playing"] { --hand-card-w: 116px; }
+  .room-screen:not([data-phase="waiting"]) .game-buttons,
+  .room-screen:not([data-phase="waiting"]) .judge-row {
+    left: min(calc(50% + 150px), calc(100% - 300px)); right: auto; flex-direction: row; align-items: center; justify-content: flex-start;
+  }
+  .room-screen:not([data-phase="waiting"]) .game-buttons { bottom: calc(var(--hand-h) + 8px); gap: 8px; }
+  .room-screen:not([data-phase="waiting"]) .game-buttons .room-action { min-width: 78px; min-height: 42px; }
+  .room-screen:not([data-phase="waiting"]) .judge-row { bottom: calc(var(--hand-h) + 58px); gap: 8px; }
+  .room-screen:not([data-phase="waiting"]) .room-action.is-judge { min-height: 34px; padding: 0 10px; }
+  .room-screen .sort-pop, body.is-in-room .sort-pop { left: min(calc(50% + 150px), calc(100% - 300px)); right: auto; bottom: calc(var(--hand-h) + 100px); }
+}
+@media (min-width: 721px) and (max-width: 980px) and (min-height: 561px) {
+  .room-screen[data-phase="playing"] { --hand-card-w: 100px; }
+}
+@media (max-width: 720px) {
+  .room-screen[data-phase="playing"] { --hand-card-w: 86px; }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .room-screen[data-phase="playing"] { --hand-card-w: 62px; }
+}
