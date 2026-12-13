@@ -1176,6 +1176,7 @@
       memberUids: [m.uid], table: null, results: null, totals: {}, wins: {}, events: [], evN: 0, at: Date.now()
     };
     const res = await run(c => c.create(room));
+    if (res && res.error === "owned" && res.room) return { ok: false, error: "owned", room: toLobby(res.room) };
     return res.ok ? { ok: true, room: toLobby(room) } : res;
   }
 

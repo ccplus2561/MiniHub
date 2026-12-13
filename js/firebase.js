@@ -691,6 +691,7 @@ const ooxx = {
    games/uno/rooms/{房號}/priv/_deck  牌堆（抽牌用）
    所有操作都用交易（讀房間 → 依需要讀手牌 / 牌堆 → 寫回），所以每個人看到的牌桌一定一致。 */
 const unoRef = c => F.doc(F.db, "games", "uno", "rooms", String(c));
+const unoOwnerRef = u => F.doc(F.db, "games", "uno", "owners", String(u));
 const unoPrivRef = (c, u) => F.doc(F.db, "games", "uno", "rooms", String(c), "priv", String(u));
 const unoRoom = (c, x) => (x ? { ...x, code: String(c), at: Number(x.at) || 0 } : null);
 const unoPlain = o => JSON.parse(JSON.stringify(o));   // 同 OOXX：iframe 建立的物件寫入前要轉成這個 window 的純物件
@@ -739,7 +740,15 @@ const uno = {
     return F.runTransaction(F.db, async tx => {
       const s = await tx.get(unoRef(room.code));
       if (s.exists()) return { ok: false, error: "exists" };
+      // 一個玩家只能創建一個房間：房主標記文件（規則會檢查舊標記指向的房間是否還在）
+      const uid = room.hostId;
+      const mark = await tx.get(unoOwnerRef(uid));
+      if (mark.exists()) {
+        const old = await tx.get(unoRef(mark.data().code));
+        if (old.exists() && old.data().hostId === uid) return { ok: false, error: "owned", room: unoRoom(old.id, old.data()) };
+      }
       tx.set(unoRef(room.code), unoPlain(room));
+      tx.set(unoOwnerRef(uid), { code: String(room.code), at: F.serverTimestamp() });
       return { ok: true };
     });
   },
