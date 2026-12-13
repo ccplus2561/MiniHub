@@ -221,3 +221,22 @@
   .room-screen[data-phase="playing"] .pile > span.color-chip { top: 50%; left: calc(100% + 10px); transform: translateY(-50%); font-size: 11px; padding: 2px 8px 2px 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .room-screen[data-phase="playing"] .color-chip.is-pop { animation: none; } }
+
+/* ================================
+   遊戲開始後：隱藏頂部房間資訊列（房名、房主、房間代碼、人數）
+   還沒開始（等待中）照常顯示；只留一顆小小的「離開」浮在左上角
+   ================================ */
+.room-screen[data-phase="playing"] .room-topbar {
+  position: relative; z-index: 6; height: 0; min-height: 0 !important; padding: 0 !important; margin: 0; border: 0;
+  overflow: visible; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; pointer-events: none;
+}
+.room-screen[data-phase="playing"] .room-topbar > *:not(.room-leave) { display: none !important; }
+.room-screen[data-phase="playing"] .room-topbar .room-leave {
+  position: absolute; left: max(10px, env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top, 0px)); order: 0;
+  min-height: 34px; padding: 0 12px; pointer-events: auto; background: rgba(21, 24, 43, .85); z-index: 6;
+}
+.room-screen[data-phase="playing"] .room-topbar .room-leave span.room-leave-text { display: inline; }
+@media (max-width: 720px), (max-height: 560px) and (orientation: landscape) {
+  .room-screen[data-phase="playing"] .room-topbar .room-leave { min-height: 30px; padding: 0 9px; font-size: 13px; }
+  .room-screen[data-phase="playing"] .room-topbar .room-leave span.room-leave-text { display: none; }
+}
