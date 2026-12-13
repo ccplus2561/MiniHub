@@ -676,6 +676,11 @@
       dom.joinRoomCode.value = roomCode;
     }
 
+    // 「玩家／觀摩」選擇視窗也要記住房間代碼，不然按下去時代碼是空的，會跳出「請輸入房間代碼」
+    if (modalName === "role") {
+      state.pendingRoomCode = roomCode;
+    }
+
     if (modalName === "password") {
       state.pendingRoomCode = roomCode;
       dom.passwordInput.value = "";
@@ -987,6 +992,11 @@
     if (rolePick) {
       const code = state.pendingRoomCode;
       closeModal(false);
+      if (!code) {
+        showToast("找不到房間，請重新選擇房間。", "error");
+        sound.error();
+        return;
+      }
       joinRoom(code, undefined, rolePick.dataset.rolePick);
       return;
     }
