@@ -330,6 +330,7 @@
         </section>
       </div>
 
+      <div class="color-dock"><div class="color-bar" data-color-bar hidden role="group" aria-label="選擇顏色"></div></div>
       <div class="room-hand" aria-label="你的手牌">
         <div class="hand-fan" data-room-hand></div>
       </div>
@@ -389,6 +390,7 @@
     renderStatus();
     renderControls();
     renderJudge();
+    syncColorBar();
     if (handSignature() !== ui.handSig) renderHand();
     applyBubbles();
     renderResults();
@@ -1389,6 +1391,7 @@
       case UI.SELECT_CARD: {
         const card = state.hand.find(entry => entry.id === action.cardId);
         if (!card || !card.playable || ui.busy) return;
+        hideColorBar();
         ui.selectedId = ui.selectedId === card.id ? null : card.id;
         screen.querySelectorAll(".hand-card").forEach(node => {
           node.classList.toggle("is-selected", node.dataset.cardId === ui.selectedId);
@@ -1402,8 +1405,8 @@
       case UI.CHOOSE_COLOR: {
         const card = state.hand.find(entry => entry.id === action.cardId);
         sound.tap();
-        openColorPicker(card ? cardLabel(card.face) : "萬用牌");
         ui.pendingWildId = card ? card.id : null;
+        openColorPicker(card ? cardLabel(card.face) : "萬用牌");
         break;
       }
       case UI.OPEN_ITEMS:
@@ -1458,6 +1461,16 @@
     } else if (hit("[data-room-share]")) {
       sound.tap();
       shareLink(hit("[data-room-share]"));
+    } else if (hit("[data-pick-color]")) {
+      const color = hit("[data-pick-color]").dataset.pickColor;
+      const wildId = ui.pendingWildId;
+      hideColorBar();
+      if (!wildId) return;
+      sound.colorPick();
+      dispatch({ type: A.PLAY, cardId: wildId, chosenColor: color });
+    } else if (hit("[data-color-cancel]")) {
+      sound.tap();
+      hideColorBar();
     } else if (hit("[data-room-discard]")) {
       if (!state.table) return;
       sound.tap();
@@ -1605,13 +1618,6 @@
       const button = hit("[data-play-count]");
       closeOverlay();
       dispatch({ type: A.PLAY, cardId: button.dataset.cardId, count: Number(button.dataset.playCount) });
-    } else if (hit("[data-pick-color]")) {
-      const color = hit("[data-pick-color]").dataset.pickColor;
-      const wildId = ui.pendingWildId;
-      closeOverlay();
-      sound.colorPick();
-      if (wildId) dispatch({ type: A.PLAY, cardId: wildId, chosenColor: color });
-      else showNotice(`你選了${COLOR_NAMES[color]}（畫面展示）`);
     } else if (hit("[data-use-item]")) {
       const item = ITEMS.find(entry => entry.key === hit("[data-use-item]").dataset.useItem);
       if (item.needsTarget) {
@@ -1721,6 +1727,7 @@
   function showOverlay(nodes, options = {}) {
     const backdrop = screen.querySelector("[data-ov]");
     const card = screen.querySelector("[data-ov-card]");
+    hideColorBar();
     if (backdrop.hidden) lastFocus = document.activeElement;
     overlayDismissible = options.dismissible !== false;
     card.textContent = "";
@@ -1746,24 +1753,34 @@
     if (state && state.results && ui) window.setTimeout(() => { if (state && state.results && ui) renderResults(); }, 0);
   }
 
-  // 1. 萬用牌選色視窗
+  // 1. 萬用牌選色：手牌上方的選色列（不蓋住手牌，選完直接出牌）
   function openColorPicker(cardLabel) {
-    const grid = el("div", "color-grid");
+    const bar = screen.querySelector("[data-color-bar]");
+    bar.textContent = "";
+    bar.appendChild(el("span", "color-bar-label", `${cardLabel}：選顏色`));
     ["red", "blue", "yellow", "green"].forEach(color => {
-      const button = el("button", "color-option");
+      const button = el("button", "color-chip-btn", COLOR_LABELS[color]);
       button.type = "button";
       button.dataset.pickColor = color;
       button.dataset.color = color;
-      button.appendChild(el("span", "color-option-name", COLOR_LABELS[color]));
-      grid.appendChild(button);
+      button.setAttribute("aria-label", `選${COLOR_NAMES[color]}`);
+      bar.appendChild(button);
     });
-    const actions = el("div", "ov-actions");
-    actions.appendChild(overlayButton("取消，換一張牌", "is-ghost", { ovClose: "" }));
-    showOverlay([
-      overlayHead("WILD", "選擇下一個顏色", `你打出了「${cardLabel}」，請選一個顏色讓遊戲繼續。`),
-      grid,
-      actions
-    ], { label: "選擇顏色", className: "is-compact" });
+    const cancel = el("button", "color-bar-cancel", "取消");
+    cancel.type = "button";
+    cancel.dataset.colorCancel = "";
+    bar.appendChild(cancel);
+    bar.hidden = false;
+  }
+  function hideColorBar() {
+    const bar = screen && screen.querySelector("[data-color-bar]");
+    if (bar) { bar.hidden = true; bar.textContent = ""; }
+    if (ui) ui.pendingWildId = null;
+  }
+  // 不是我的回合、或那張萬用牌已經不在手上：選色列自動收起
+  function syncColorBar() {
+    if (!ui || !ui.pendingWildId) return;
+    if (!isMyTurn() || !state.hand.some(card => card.id === ui.pendingWildId)) hideColorBar();
   }
   // 遊戲設定（房主）
   function paintSetting(button, on) {
@@ -2503,6 +2520,7 @@
 
     if (event.key === "Escape") {
       if (!backdrop.hidden) { if (overlayDismissible) closeOverlay(); }
+      else if (ui.pendingWildId) hideColorBar();
       else if (!sortPop.hidden) closeSortPop();
       else if (!screen.querySelector("[data-chat-pop]").hidden) closeChat();
       else if (!event.repeat) dispatch({ type: UI.REQUEST_LEAVE });
