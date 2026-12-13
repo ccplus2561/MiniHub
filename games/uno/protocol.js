@@ -102,7 +102,9 @@
     SEAT_MOVE: "seat/move",     // { seat }                    等待中換到空座位（直接換）
     SEAT_SWAP: "seat/swap",     // { targetId }                等待中向有人的座位提出換座位請求
     SEAT_REPLY: "seat/reply",   // { fromId, accept }          被請求的人同意／拒絕
-    SEAT_CANCEL: "seat/cancel"  // {}                          取消自己送出的請求
+    SEAT_CANCEL: "seat/cancel", // {}                          取消自己送出的請求
+    ADD_BOT: "bot/add",         // { seat? }                   房主在等待中新增一位電腦玩家（湊人數用）
+    REMOVE_BOT: "bot/remove"    // { botId }                   房主在等待中移除電腦玩家
   });
 
   // 只在介面內處理、不送伺服器的操作（也走 dispatch，統一入口）

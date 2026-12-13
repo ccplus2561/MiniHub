@@ -238,6 +238,9 @@ body.is-in-room .ambient { display: none; }
 .room-action.is-start { min-width: min(260px, 80%); min-height: 52px; font-size: 17px; }
 .room-action.is-start.is-ready { background: var(--green); border-color: transparent; color: #fff9eb; box-shadow: 0 10px 24px rgba(42, 138, 86, .3); cursor: pointer; opacity: 1; }
 .room-action.is-start:disabled { cursor: not-allowed; }
+.room-action.is-addbot { min-width: min(200px, 70%); min-height: 38px; font-size: 14px; }
+.room-action.is-addbot[hidden] { display: none; }
+.seat.is-bot .seat-avatar { font-size: 1.1em; }
 .start-hint { margin: 0; font-size: 12px; color: var(--muted); font-weight: 700; text-align: center; }
 
 .room-notice {

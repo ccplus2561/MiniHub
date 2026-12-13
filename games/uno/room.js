@@ -299,6 +299,7 @@
               </div>
               <div class="waiting-actions" data-room-waiting>
                 <button class="room-action is-start" type="button" data-room-start></button>
+                <button class="room-action is-addbot" type="button" data-room-addbot hidden>＋ 新增電腦</button>
                 <p class="start-hint" data-room-start-hint></p>
               </div>
             </div>
@@ -397,7 +398,7 @@
   // 座位畫面只取決於這些資料；沒變（例如只是心跳）就不用整排重畫
   function seatSignature() {
     const turnId = isPlaying() ? state.table.turnPlayerId : "";
-    return JSON.stringify([inGame(), turnId, viewMode, state.meId, isSpectator(), state.room.hostId, state.players.map(p => [p.id, p.name, p.seat, p.isReady, p.handCount, p.connected])]);
+    return JSON.stringify([inGame(), turnId, viewMode, state.meId, isSpectator(), state.room.hostId, state.players.map(p => [p.id, p.name, p.seat, p.isReady, p.handCount, p.connected, Boolean(p.bot)])]);
   }
   function handSignature() {
     const hintOn = Boolean(state.room.opts && state.room.opts.hint);
@@ -428,7 +429,8 @@
 
     if (player) {
       if (ui.justJoined.has(player.id)) seat.classList.add("is-new");
-      avatar.appendChild(document.createTextNode(Array.from(player.name)[0] || "?"));
+      avatar.appendChild(document.createTextNode(player.bot ? "🤖" : (Array.from(player.name)[0] || "?")));
+      if (player.bot) seat.classList.add("is-bot");
       if (player.id === state.room.hostId) avatar.appendChild(el("span", "seat-crown", "♛"));
       if (isMe) seat.classList.add("is-me");
       seat.title = player.name;
@@ -454,7 +456,7 @@
     seat.appendChild(avatar);
     seat.appendChild(el("div", "seat-name", player ? (isMe ? `${player.name}（你）` : player.name) : "等待玩家…"));
     if (player) {
-      const info = player.id === state.room.hostId ? "房主" : (player.isReady ? "已準備" : "已加入");
+      const info = player.bot ? "電腦" : (player.id === state.room.hostId ? "房主" : (player.isReady ? "已準備" : "已加入"));
       seat.appendChild(el("div", `seat-info${player.isReady ? " is-ready" : ""}`, info));
     }
     return seat;
@@ -525,6 +527,14 @@
   function openSeatMenu(playerId) {
     const player = playerById(playerId);
     if (!player || player.id === state.meId || inGame()) return;
+    if (player.bot) {   // 電腦：直接換座位，房主還可以移除
+      const botActions = el("div", "ov-actions");
+      botActions.appendChild(overlayButton("換座位", "is-primary", { seatSwap: playerId }));
+      if (isHost()) botActions.appendChild(overlayButton("移除電腦", "is-danger", { botRemove: playerId }));
+      botActions.appendChild(overlayButton("取消", "is-ghost", { ovClose: "" }));
+      showOverlay([overlayHead("SEAT", player.name, isHost() ? "電腦會直接和你交換座位，也可以把這位電腦移除。" : "電腦會直接和你交換座位。"), botActions], { label: "電腦座位", className: "is-compact" });
+      return;
+    }
     const pending = state.swapOut && state.swapOut.toId === playerId;
     const actions = el("div", "ov-actions");
     actions.appendChild(overlayButton(pending ? "已送出，等待回應…" : "換座位", "is-primary", { seatSwap: playerId }));
@@ -721,8 +731,10 @@
     const button = screen.querySelector("[data-room-start]");
     const hint = screen.querySelector("[data-room-start-hint]");
     const count = state.players.length;
-    const guests = state.players.filter(player => player.id !== state.room.starterId);
+    const guests = state.players.filter(player => player.id !== state.room.starterId && !player.bot);
     const readyCount = guests.filter(player => player.isReady).length;
+    const addBot = screen.querySelector("[data-room-addbot]");
+    if (addBot) addBot.hidden = isSpectator() || !isHost() || count >= state.room.maxPlayers;
 
     if (isSpectator()) {
       const full = count >= state.room.maxPlayers;
@@ -738,8 +750,8 @@
       button.disabled = !enough;
       button.classList.toggle("is-ready", enough);
       hint.textContent = enough
-        ? `已準備 ${readyCount} / ${guests.length} 位 ・ 人到齊了就可以開始！`
-        : `至少需要 ${MIN_PLAYERS_TO_START} 位玩家才能開始`;
+        ? (guests.length ? `已準備 ${readyCount} / ${guests.length} 位 ・ 人到齊了就可以開始！` : "可以開始了！人不夠時也能再新增電腦")
+        : `至少需要 ${MIN_PLAYERS_TO_START} 位玩家才能開始 ・ 人不夠可以按「新增電腦」`;
     } else {
       const ready = Boolean(getMe() && getMe().isReady);
       button.textContent = ready ? "取消準備" : "準備";
@@ -1376,6 +1388,10 @@
     } else if (hit("[data-room-share]")) {
       sound.tap();
       shareLink(hit("[data-room-share]"));
+    } else if (hit("[data-room-addbot]")) {
+      if (!isHost() || inGame()) return;
+      sound.tap();
+      dispatch({ type: A.ADD_BOT });
     } else if (hit("[data-room-start]")) {
       if (hit("[data-room-start]").disabled) return;
       if (isSpectator()) dispatch({ type: A.SIT });
@@ -1482,9 +1498,14 @@
       openGuide(hit("[data-open-guide]").dataset.openGuide || undefined);
     } else if (hit("[data-seat-swap]")) {
       const id = hit("[data-seat-swap]").dataset.seatSwap;
+      const swapBot = playerById(id) && playerById(id).bot;
       closeOverlay();
       dispatch({ type: A.SEAT_SWAP, targetId: id });
-      showNotice(`已向 ${nameOf(id)} 送出換座位請求`);
+      showNotice(swapBot ? `已和 ${nameOf(id)} 交換座位` : `已向 ${nameOf(id)} 送出換座位請求`);
+    } else if (hit("[data-bot-remove]")) {
+      const id = hit("[data-bot-remove]").dataset.botRemove;
+      closeOverlay();
+      dispatch({ type: A.REMOVE_BOT, botId: id });
     } else if (hit("[data-seat-reply]")) {
       const button = hit("[data-seat-reply]");
       closeOverlay();

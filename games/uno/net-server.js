@@ -182,8 +182,10 @@
     Object.keys(room.swaps).forEach(k => { if (room.swaps[k] && room.swaps[k].to === id) delete room.swaps[k]; });
   }
   const idxOf = (room, id) => room.players.findIndex(p => p.id === id);
-  // 可以開始 / 再開一局的人：房主；房主不在房內時由第一位玩家代理
-  const starterOf = room => (idxOf(room, room.hostId) >= 0 || !room.players.length ? room.hostId : room.players[0].id);
+  const isBot = p => Boolean(p && p.bot);
+  const humansOf = room => room.players.filter(p => !isBot(p));
+  // 可以開始 / 再開一局的人：房主；房主不在房內時由第一位真人代理（電腦不能代理）
+  const starterOf = room => (idxOf(room, room.hostId) >= 0 || !room.players.length ? room.hostId : (humansOf(room)[0] || room.players[0]).id);
   const nameOf = (room, id) => { const p = room.players.find(x => x.id === id); return p ? p.name : "玩家"; };
   const privOf = (ctx, uid) => (ctx.priv[uid] || (ctx.priv[uid] = { hand: [], items: {}, hv: 0 }));
   const stepIdx = (room, from, steps) => { const n = room.players.length; return ((from + room.table.direction * steps) % n + n) % n; };
@@ -401,8 +403,9 @@
     ev(ctx, { type: E.PLAYER_LEFT, playerId: uid, name: pl.name });
     if (r.table && r.table.pendingBy === uid) r.table.pendingBy = null;
     if (r.table) { r.table.lastPlay = null; r.table.dispute = null; }
-    // 房主離開或房間沒人都保留房間；沒人時重置成等待中
-    if (!r.players.length) {
+    // 房主離開或房間沒人都保留房間；沒人（或只剩電腦）時重置成等待中，電腦一起移除
+    if (!r.players.some(p => !p.bot)) {
+      r.players = [];
       r.phase = "waiting"; r.round = 0; r.table = null; r.results = null; r.totals = {}; r.wins = {};
       return true;
     }
@@ -467,8 +470,113 @@
     return true;
   }
 
+  // ================================
+  // 電腦玩家（湊人數用）
+  // ================================
+  // 公平：電腦只用真人也看得到的資訊（自己的手牌、桌面牌與顏色、各家剩幾張、方向、累積懲罰），
+  // 而且每個動作都走跟真人一模一樣的 apply()：能不能出、抽牌、喊 UNO、道具、駁回／抓 UNO 規則全由同一套檢查，不可能作弊。
+  // 不太笨：萬用牌留著救急、優先出手上顏色多的牌、下家快出完就用功能牌壓制、會喊 UNO、會用道具。
+  const BOT_THINK_MS = 1500;   // 出牌前的思考時間（再加一點隨機），也讓真人有時間抓 UNO / 駁回
+
+  // 電腦的手牌與道具存在牌堆文件的 bots 欄位（不另外開 priv 文件，也不需要它的登入身分）
+  function withBots(ctx, fn) {
+    const before = ctx.room.players.filter(isBot).map(p => p.id);
+    if (ctx.deck && ctx.deck.bots) before.forEach(id => { ctx.priv[id] = ctx.deck.bots[id] ? clone(ctx.deck.bots[id]) : null; });
+    const res = fn();
+    const after = ctx.room.players.filter(isBot).map(p => p.id);
+    if (ctx.deck) {
+      const next = {};
+      after.forEach(id => { if (ctx.priv[id]) next[id] = ctx.priv[id]; });
+      if (JSON.stringify(next) !== JSON.stringify(ctx.deck.bots || {})) { ctx.deck.bots = next; ctx.deckDirty = true; }
+    }
+    new Set([...before, ...after]).forEach(id => { delete ctx.priv[id]; ctx.dirty.delete(id); });
+    return res;
+  }
+
+  const botCount = (r, id, steps) => r.players[stepIdx(r, idxOf(r, id), steps)].handCount || 0;
+  // 選色：手上剩下哪個顏色最多就選哪個（同數量隨機）
+  function botPickColor(hand) {
+    const n = Object.fromEntries(P.COLORS.map(c => [c, 0]));
+    hand.forEach(c => { const col = P.cardColor(c.face); if (col) n[col] += 1; });
+    const top = Math.max(...Object.values(n));
+    const best = P.COLORS.filter(c => n[c] === top);
+    return best[Math.floor(Math.random() * best.length)];
+  }
+  function botScore(r, botId, card, hand) {
+    const sym = P.cardSymbol(card.face), col = P.cardColor(card.face);
+    const next = botCount(r, botId, 1), prev = botCount(r, botId, -1);
+    let s = Math.random() * 2;
+    if (sym === "wild" || sym === "wild_draw4") {
+      s -= 40;                                          // 萬用牌留著救急
+      if (hand.length <= 2) s += 60;                    // 快出完了就直接用掉
+      if (sym === "wild_draw4" && next <= 2) s += 55;   // 下家快贏了：+4 壓制
+      return s;
+    }
+    s += hand.filter(c => P.cardColor(c.face) === col).length * 3;   // 手上這個顏色越多，之後越不容易卡住
+    if (sym === "plus2") s += next <= 3 ? 35 : 5;
+    else if (sym === "skip") s += next <= 2 ? 35 : 4;
+    else if (sym === "reverse") s += r.players.length === 2 ? (next <= 2 ? 35 : 4) : (next <= 2 && prev > 2 ? 30 : 3);
+    return s;
+  }
+
+  function botTurn(ctx, botId) {
+    const r = ctx.room, t = r.table;
+    if (!t || r.phase !== "playing" || t.turnPlayerId !== botId || t.dispute) return null;
+    const pr = () => privOf(ctx, botId);
+    let acted = false;
+    const step = action => { const res = apply(ctx, action, botId); if (res === true) acted = true; return res; };
+    const play = card => {
+      const rest = pr().hand.filter(c => c !== card);
+      const res = step({ type: A.PLAY, cardId: card.id, chosenColor: card.face.startsWith("wild") ? botPickColor(rest) : undefined });
+      if (res === true && r.phase === "playing" && pr().hand.length === 1 && Math.random() < 0.92) apply(ctx, { type: A.UNO }, botId);   // 偶爾忘記喊，真人可以抓
+      return res;
+    };
+
+    // 1) 道具：護盾有就先開；抽十張 / 交換手牌鎖定剩最少張的人；輪轉在拿到的手牌比我少很多時才用
+    const enabled = enabledItems(r);
+    for (let guard = 0; guard < 6; guard += 1) {
+      const p = pr(), mine = p.hand.length;
+      const lowest = r.players.filter(x => x.id !== botId).reduce((a, b) => ((a.handCount || 0) <= (b.handCount || 0) ? a : b));
+      let used = false;
+      for (const key of enabled) {
+        if (!(p.items && p.items[key] > 0)) continue;
+        if (t.pending && key !== "mirror_shield") continue;
+        let ok = false, targetId = null;
+        if (key === "mirror_shield") ok = !p.shield;
+        else if (key === "draw_ten") { ok = (lowest.handCount || 0) <= 3; targetId = lowest.id; }
+        else if (key === "swap_hand") { ok = mine - (lowest.handCount || 0) >= 4; targetId = lowest.id; }
+        else if (key === "rotation") ok = mine - botCount(r, botId, -1) >= 4;
+        if (ok && step({ type: A.USE_ITEM, itemKey: key, targetId }) === true) { used = true; break; }
+      }
+      if (!used) break;
+    }
+
+    // 2) 出牌（有累積懲罰時 canPlay 只剩 +2 / +4，沒得接就抽牌吃下懲罰）
+    const hand = pr().hand;
+    const scored = hand.filter(c => canPlay(r, c.face, hand.length)).map(c => ({ c, s: botScore(r, botId, c, hand) })).sort((a, b) => b.s - a.s);
+    let played = false;
+    for (const { c } of scored) { if (play(c) === true) { played = true; break; } }
+    if (!played) {
+      if (step({ type: A.DRAW }) === true && r.table && r.phase === "playing" && r.table.turnPlayerId === botId && r.table.drew) {
+        const h = pr().hand, drawn = h[h.length - 1];   // 抽到能出的牌：直接出
+        if (drawn) play(drawn);
+      }
+    }
+    return acted ? true : null;
+  }
+
   // 每個操作需要讀哪些文件
+  const BOT_DECK_ACTIONS = new Set([A.PLAY, A.DRAW, A.USE_ITEM, A.NEXT_ROUND, A.CATCH, A.RETRACT, A.LEAVE, "retract_auto", "auto", "bot"]);
   function planFor(action, uid) {
+    const base = planBase(action, uid);
+    return room => {
+      const need = base(room) || {};
+      const bots = room.players.some(isBot);
+      const botIds = new Set(room.players.filter(isBot).map(p => p.id));
+      return { ...need, uids: (need.uids || []).filter(u => !botIds.has(u)), deck: Boolean(need.deck) || (bots && BOT_DECK_ACTIONS.has(action.type)) };
+    };
+  }
+  function planBase(action, uid) {
     switch (action.type) {
       case A.CATCH: return () => ({ uids: [action.targetId, uid], deck: true });
       case A.RETRACT: case "retract_auto": return () => ({ uids: [], deck: true });
@@ -477,6 +585,7 @@
       // 有累積懲罰時可能反彈給別人，要先讀所有人的手牌
       case A.DRAW: return room => ({ uids: room.table && room.table.pending ? room.players.map(p => p.id) : [uid], deck: true });
       case "auto": return room => ({ uids: room.table && room.table.pending ? room.players.map(p => p.id) : [action.target], deck: true });
+      case "bot": return room => ({ uids: room.players.map(p => p.id), deck: true });
       default: return () => ({});
     }
   }
@@ -518,7 +627,7 @@
 
     // 暫停中：不能出牌、抽牌、用道具、駁回、抓 UNO，也不會超時代打
     if (r.paused && [A.PLAY, A.DRAW, A.USE_ITEM, A.CATCH, A.REJECT, A.RETRACT].includes(action.type)) return { error: "paused", message: "房主暫停了遊戲" };
-    if (r.paused && (action.type === "auto" || action.type === "retract_auto")) return null;
+    if (r.paused && (action.type === "auto" || action.type === "retract_auto" || action.type === "bot")) return null;
 
     switch (action.type) {
       case "hb": {
@@ -533,7 +642,7 @@
           }
         }
         // 所有玩家都離線（都切到背景，或很久沒有任何人連線）→ 自動暫停
-        if (r.phase === "playing" && r.table && !r.paused && (idle > STALE_MS || r.players.every(p => p.connected === false))) {
+        if (r.phase === "playing" && r.table && !r.paused && (idle > STALE_MS || humansOf(r).every(p => p.connected === false))) {
           r.paused = true; r.autoPaused = true;
           ev(ctx, { type: E.NOTICE, text: "所有玩家都離線了，遊戲已自動暫停" });
         }
@@ -572,6 +681,38 @@
         if (!isHost) return { error: "not_host", message: "只有房主可以結束遊戲" };
         if (r.phase !== "playing" && r.phase !== "roundEnd") return null;
         return endGame(ctx);
+      case A.ADD_BOT: {
+        if (!isHost) return { error: "not_host", message: "只有房主可以新增電腦" };
+        if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能新增電腦" };
+        if (r.players.length >= MAX_PLAYERS) return { error: "full", message: "座位已滿" };
+        normSeats(r);
+        const taken = new Set(r.players.map(x => x.seat));
+        const want = Number(action.seat);
+        let seat = Number.isInteger(want) && want >= 0 && want < MAX_PLAYERS && !taken.has(want) ? want : 0;
+        while (taken.has(seat)) seat += 1;
+        let no = 1;
+        while (r.players.some(x => x.name === `電腦${no}`)) no += 1;
+        const id = `bot_${Math.random().toString(36).slice(2, 8)}`;
+        r.players.push({ id, name: `電腦${no}`, seat, bot: true, isReady: true, connected: true, handCount: 0, saidUno: false, hb: 0, hv: 0 });
+        sortSeats(r);
+        ev(ctx, { type: E.PLAYER_JOINED, playerId: id });
+        return true;
+      }
+      case A.REMOVE_BOT: {
+        if (!isHost) return { error: "not_host", message: "只有房主可以移除電腦" };
+        if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能移除電腦" };
+        const bot = r.players.find(x => x.id === action.botId && x.bot);
+        if (!bot) return null;
+        r.players = r.players.filter(x => x !== bot);
+        dropSwaps(r, bot.id);
+        ev(ctx, { type: E.PLAYER_LEFT, playerId: bot.id, name: bot.name });
+        return true;
+      }
+      case "bot": {   // 輪到電腦：由任一真人的畫面代為執行（同一手只會成功一次）
+        const bot = r.players.find(x => x.id === action.botId && x.bot);
+        if (!bot || !r.table || r.phase !== "playing" || r.table.turnPlayerId !== bot.id || r.table.turnStartedAt !== action.startedAt) return null;
+        return botTurn(ctx, bot.id);
+      }
       case A.SEAT_MOVE: {
         if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能換座位" };
         const seat = Number(action.seat);
@@ -585,6 +726,14 @@
         if (r.phase !== "waiting") return { error: "started", message: "遊戲已經開始，不能換座位" };
         const target = r.players.find(p => p.id === action.targetId);
         if (!target || target.id === uid) return { error: "no_target", message: "找不到這位玩家" };
+        if (target.bot) {
+          const keep = me_.seat;
+          me_.seat = target.seat;
+          target.seat = keep;
+          sortSeats(r);
+          ev(ctx, { type: E.SEAT_SWAPPED, fromId: uid, toId: target.id });
+          return true;
+        }
         r.swaps = r.swaps || {};
         r.swaps[uid] = { to: target.id, at: Date.now() };
         return true;
@@ -747,7 +896,7 @@
   async function exec(code, action, who) {
     const uid = who || me().uid;
     if (!uid) return { ok: false, error: "login" };
-    return run(c => c.run(code, planFor(action, uid), ctx => apply(ctx, action, uid)));
+    return run(c => c.run(code, planFor(action, uid), ctx => withBots(ctx, () => apply(ctx, action, uid))));
   }
 
   // ================================
@@ -789,8 +938,8 @@
           swapIn: Object.keys(swaps).filter(f => swaps[f] && swaps[f].to === uid && room.players.some(p => p.id === f)).map(f => ({ fromId: f, at: swaps[f].at })),
           swapOut: swaps[uid] && room.players.some(p => p.id === swaps[uid].to) ? { toId: swaps[uid].to, at: swaps[uid].at } : null,
           players: room.players.map(p => ({
-            id: p.id, name: p.name, seat: seatMap.get(p), isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
-            connected: p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
+            id: p.id, name: p.name, seat: seatMap.get(p), bot: Boolean(p.bot), isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
+            connected: Boolean(p.bot) || p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
           })),
           table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0,
             lastPlay: room.table.lastPlay ? { by: room.table.lastPlay.by, face: room.table.lastPlay.face } : null,
@@ -884,14 +1033,30 @@
         if (a < 0 || b < 0 || a === b) return 0;
         return Math.max(0, ((b - a + n) % n) - 1) * 1500;
       };
+      // 我是第幾順位的真人（房主 = 0）：電腦的動作先由順位小的畫面送出，其他人晚一點備援
+      const botRank = () => {
+        const hs = humansOf(room), a = hs.findIndex(p => p.id === starterOf(room)), b = hs.findIndex(p => p.id === uid);
+        return a < 0 || b < 0 ? 0 : (b - a + hs.length) % hs.length;
+      };
       function tick() {
         if (closed || !room || room.phase !== "playing" || !room.table || autoBusy || room.paused || isSpec() || !mePlayer()) return;
         const t = room.table;
-        if (t.dispute) {   // 被駁回的玩家一直沒按「收回」：時間到，任何人的畫面都會幫他收回
-          if (Date.now() - disputeAt < DISPUTE_MS + staggerMs(t.dispute.targetId) || Date.now() - lastAuto < 3000) return;
+        if (t.dispute) {   // 被駁回的玩家一直沒按「收回」：時間到，任何人的畫面都會幫他收回（電腦很快就收回）
+          const botTarget = room.players.some(p => p.id === t.dispute.targetId && p.bot);
+          const wait = botTarget ? 1500 + botRank() * 2000 : DISPUTE_MS + staggerMs(t.dispute.targetId);
+          if (Date.now() - disputeAt < wait || Date.now() - lastAuto < 3000) return;
           lastAuto = Date.now();
           autoBusy = true;
           exec(code, { type: "retract_auto", n: t.dispute.n }, uid).catch(() => {}).finally(() => { autoBusy = false; });
+          return;
+        }
+        const turnP = room.players.find(p => p.id === t.turnPlayerId);
+        if (turnP && turnP.bot && Date.now() - turnAt < t.turnSeconds * 1000) {   // 輪到電腦：想一下再出（排第一的真人先動，其他人備援）
+          const delay = BOT_THINK_MS + (t.turnStartedAt % 1200) + botRank() * 2500;
+          if (Date.now() - turnAt < delay || Date.now() - lastAuto < 2500) return;
+          lastAuto = Date.now();
+          autoBusy = true;
+          exec(code, { type: "bot", botId: turnP.id, startedAt: t.turnStartedAt }, uid).catch(() => {}).finally(() => { autoBusy = false; });
           return;
         }
         const mine = t.turnPlayerId === uid;

@@ -752,7 +752,7 @@ const uno = {
       if (!s.exists()) return { ok: true };
       const room = s.data();
       if (room.hostId !== F.auth.currentUser.uid) return { ok: false, error: "owner" };
-      (room.players || []).forEach(p => tx.delete(unoPrivRef(code, p.id)));
+      (room.players || []).filter(p => !p.bot).forEach(p => tx.delete(unoPrivRef(code, p.id)));
       tx.delete(unoPrivRef(code, "_deck"));
       tx.delete(unoRef(code));
       return { ok: true };
@@ -776,7 +776,7 @@ const uno = {
       if (out.error) return { ok: false, error: out.error, message: out.message };
       if (ctx.deleteRoom) {
         tx.delete(unoRef(code));
-        cur.players.forEach(p => tx.delete(unoPrivRef(code, p.id)));
+        cur.players.filter(p => !p.bot).forEach(p => tx.delete(unoPrivRef(code, p.id)));
         tx.delete(unoPrivRef(code, "_deck"));
         return { ok: true, deleted: true };
       }
