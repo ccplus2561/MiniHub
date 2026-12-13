@@ -347,3 +347,9 @@
   .room-screen[data-phase="playing"] .seat.is-turn .seat-name { background: var(--yellow); color: #2b1d05; }
   .room-screen[data-phase="playing"] .seat:not(.is-me) .seat-count { left: -8px; right: auto; top: -4px; bottom: auto; }
 }
+
+/* 觀摩者視角列：手機橫式手牌較矮，列位置跟著調整 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .watch-bar { bottom: calc(var(--hand-card-w) * 1.49 + 28px); }
+  .watch-chip { min-height: 30px; padding: 0 10px; }
+}

@@ -87,6 +87,7 @@
     READY: "player/ready",      // { ready: boolean }          非房主在等待中按準備
     START: "game/start",        // {}                          房主開始遊戲
     SIT: "spectator/sit",       // {}                          觀摩者在等待室加入成玩家
+    WATCH: "spectator/watch",   // { playerId|null }           觀摩者切換視角：看某位玩家（含電腦）的手牌；null = 不看牌
     PAUSE: "game/pause",        // { pause: boolean }         房主暫停／繼續遊戲（暫停時不能出牌，倒數也不會走）
     END: "game/end",            // {}                          房主結束遊戲（有人得分 = 依目前總分結算；還沒人得分 = 回等待室）
     PLAY: "card/play",          // { cardId, chosenColor? }    出牌；萬用牌要帶 chosenColor

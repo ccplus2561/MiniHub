@@ -356,6 +356,7 @@
 
       <div class="turn-banner" data-turn-banner aria-hidden="true" hidden><span>輪到你了！</span></div>
       <div class="spectator-flag" data-spectator-flag hidden>👀 觀摩中</div>
+      <div class="watch-bar" data-watch-bar role="group" aria-label="切換視角" hidden></div>
       <div class="pause-flag" data-pause-flag hidden role="status"><span data-pause-text>⏸ 遊戲暫停中，等房主按「繼續」</span></div>
       <div class="myturn-flag" data-myturn-flag hidden aria-live="polite">👉 輪到你出牌了！</div>
       <div class="sort-pop" data-sort-pop hidden role="menu" aria-label="整理手牌">
@@ -380,6 +381,7 @@
     if (!state.hand.some(card => card.id === ui.selectedId && card.playable)) ui.selectedId = null;
     screen.dataset.phase = inGame() ? "playing" : "waiting";
     screen.dataset.spectator = isSpectator() ? "1" : "0";
+    screen.dataset.watching = isSpectator() && state.watching ? "1" : "0";
     screen.querySelector("[data-spectator-flag]").hidden = !isSpectator();
     applyView();
     renderHeader();
@@ -391,6 +393,7 @@
     renderStatus();
     renderControls();
     renderJudge();
+    renderWatchBar();
     syncColorBar();
     if (handSignature() !== ui.handSig) renderHand();
     applyBubbles();
@@ -401,11 +404,11 @@
   // 座位畫面只取決於這些資料；沒變（例如只是心跳）就不用整排重畫
   function seatSignature() {
     const turnId = isPlaying() ? state.table.turnPlayerId : "";
-    return JSON.stringify([inGame(), turnId, viewMode, state.meId, isSpectator(), state.room.hostId, state.players.map(p => [p.id, p.name, p.seat, p.isReady, p.handCount, p.connected, Boolean(p.bot), p.place || 0])]);
+    return JSON.stringify([inGame(), turnId, viewMode, state.meId, isSpectator(), state.watching || null, state.room.hostId, state.players.map(p => [p.id, p.name, p.seat, p.isReady, p.handCount, p.connected, Boolean(p.bot), p.place || 0])]);
   }
   function handSignature() {
     const hintOn = Boolean(state.room.opts && state.room.opts.hint);
-    return JSON.stringify([state.room.round, inGame(), hintOn, ui.selectedId, compactHandQuery.matches, orderedHand().map(card => [card.id, card.face, Boolean(card.playable)])]);
+    return JSON.stringify([state.room.round, inGame(), hintOn, ui.selectedId, state.watching || null, compactHandQuery.matches, orderedHand().map(card => [card.id, card.face, Boolean(card.playable)])]);
   }
 
   function renderHeader() {
@@ -437,6 +440,12 @@
       if (player.id === state.room.hostId) avatar.appendChild(el("span", "seat-crown", "♛"));
       if (isMe) seat.classList.add("is-me");
       seat.title = player.name;
+      if (isSpectator() && inGame()) {   // 觀摩者：點座位切換成這位玩家（含電腦）的視角
+        seat.dataset.watch = player.id;
+        seat.classList.add("is-watchable");
+        seat.classList.toggle("is-watching", state.watching === player.id);
+        seat.title = `${player.name}：點一下看他的手牌`;
+      }
     } else {
       avatar.appendChild(document.createTextNode("＋"));
       seat.classList.add("is-empty");
@@ -782,6 +791,32 @@
     if (!document.hidden) document.title = myTurn ? "▶ 輪到你了！多人UNO" : "多人UNO";
   }
 
+  // 觀摩者視角列：選一位玩家（含電腦）看他的手牌；再點一次同一位或選「不看牌」就收起來
+  function renderWatchBar() {
+    const bar = screen.querySelector("[data-watch-bar]");
+    const show = isSpectator() && inGame();
+    bar.hidden = !show;
+    if (!show) { bar.textContent = ""; bar.dataset.sig = ""; return; }
+    const sig = JSON.stringify([state.watching || null, state.players.map(p => [p.id, p.name, p.handCount, Boolean(p.bot), p.place || 0])]);
+    if (bar.dataset.sig === sig) return;
+    bar.dataset.sig = sig;
+    bar.textContent = "";
+    bar.appendChild(el("span", "watch-label", "👀 視角"));
+    const none = el("button", `watch-chip${state.watching ? "" : " is-active"}`, "不看牌");
+    none.type = "button";
+    none.dataset.watchId = "";
+    bar.appendChild(none);
+    state.players.forEach(player => {
+      const chip = el("button", `watch-chip${state.watching === player.id ? " is-active" : ""}`);
+      chip.type = "button";
+      chip.dataset.watchId = player.id;
+      chip.appendChild(document.createTextNode(`${player.bot ? "🤖 " : ""}${player.name}`));
+      if (player.place > 0) chip.appendChild(el("small", "", `第${player.place}名`));
+      else chip.appendChild(el("small", "", `${player.handCount}張`));
+      bar.appendChild(chip);
+    });
+  }
+
   // 裁判列：人人都是裁判。有人出牌後，其他玩家可以「駁回」或「抓 UNO」；被駁回的玩家看到「收回」
   function renderJudge() {
     const bar = screen.querySelector("[data-judge]");
@@ -890,7 +925,7 @@
       button.setAttribute("aria-label", cardLabel(card.face));
       const hintOn = Boolean(state.room.opts && state.room.opts.hint);   // 房主關閉提示時，不亮牌也不變暗
       button.classList.toggle("is-playable", playable && hintOn);
-      button.classList.toggle("is-dim", game && hintOn && !playable);
+      button.classList.toggle("is-dim", game && hintOn && !playable && !isSpectator());
       button.classList.toggle("is-selected", playable && ui.selectedId === card.id);
       button.classList.toggle("is-cursor", ui.cursorId === card.id);
       button.style.setProperty("--rot", `${offset * rotStep}deg`);
@@ -1367,7 +1402,7 @@
     }
 
     // 觀摩者只能聊天、離開、加入成玩家
-    if (isSpectator() && ![A.CHAT, A.LEAVE, A.SIT].includes(type)) return;
+    if (isSpectator() && ![A.CHAT, A.LEAVE, A.SIT, A.WATCH].includes(type)) return;
 
     // 開始新的一局（開局／下一回合／再來一局）前，先向大廳確認（未登入時會詢問同意條款）；回傳 false 就不開始
     if (type === A.START || type === A.NEXT_ROUND || type === A.RESTART) {
@@ -1492,7 +1527,14 @@
       if (isSpectator()) dispatch({ type: A.SIT });
       else if (isHost()) dispatch({ type: A.START });
       else dispatch({ type: A.READY, ready: !(getMe() && getMe().isReady) });
+    } else if (hit("[data-watch-id]") || hit("[data-watch]")) {
+      if (!isSpectator()) return;
+      const node = hit("[data-watch-id]") || hit("[data-watch]");
+      const id = node.dataset.watchId !== undefined ? node.dataset.watchId : node.dataset.watch;
+      sound.tap();
+      dispatch({ type: A.WATCH, playerId: id && id !== state.watching ? id : null });   // 再點一次同一位 = 收起來
     } else if (hit(".hand-card")) {
+      if (isSpectator()) return;
       if (Date.now() - ui.suppressClickAt < 350) return;
       if (!isPlaying()) return;
       const cardId = hit(".hand-card").dataset.cardId;

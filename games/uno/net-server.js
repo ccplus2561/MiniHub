@@ -971,6 +971,25 @@
       const seen = {};   // uid → { hb, at }：用「心跳數字有沒有變」判斷斷線，不受各裝置時鐘誤差影響
       const offs = [];
       const timers = [];
+      // 觀摩者視角：看某位玩家（真人讀 priv/{uid}，電腦的手牌存在 priv/_deck.bots）的手牌；只在自己畫面，不寫入任何資料
+      let watchId = null, watchDoc = null, watchOff = null;
+      function setWatch(id) {
+        const target = id && room ? room.players.find(p => p.id === id) : null;
+        const nextId = target ? target.id : null;
+        if (nextId === watchId && (watchOff || !nextId)) return;
+        if (watchOff) { try { watchOff(); } catch (e) { /* 忽略 */ } watchOff = null; }
+        watchId = nextId; watchDoc = null;
+        if (!target) return;
+        const docId = target.bot ? "_deck" : target.id;
+        watchOff = watch((c, onErr) => c.subscribePriv(code, docId, next => { if (closed || watchId !== target.id) return; watchDoc = next; sync(); }, onErr));
+      }
+      function watchedHand() {
+        if (!watchId || !room || room.phase === "waiting" || !watchDoc) return [];
+        const target = room.players.find(p => p.id === watchId);
+        if (!target) return [];
+        const src = target.bot ? (watchDoc.bots && watchDoc.bots[watchId]) : watchDoc;
+        return src && Array.isArray(src.hand) ? src.hand : [];
+      }
 
       const mePlayer = () => (room ? room.players.find(p => p.id === uid) : null);
       const isSpec = () => Boolean(room && !mePlayer() && (room.spectators || []).some(s => s.id === uid));
@@ -986,7 +1005,7 @@
         const now = Date.now();
         const playing = room.phase === "playing";
         const myTurn = playing && room.table && room.table.turnPlayerId === uid;
-        const hand = isSpec() || room.phase === "waiting" || !priv ? [] : priv.hand;
+        const hand = isSpec() ? watchedHand() : (room.phase === "waiting" || !priv ? [] : priv.hand);
         const seatMap = seatMapOf(room.players);
         const swaps = room.phase === "waiting" ? room.swaps || {} : {};
         return {
@@ -994,6 +1013,7 @@
           room: { code: room.code, name: room.name, visibility: room.visibility, maxPlayers: MAX_PLAYERS, hostId: room.hostId, hostName: room.hostName, starterId: starterOf(room), phase: room.phase, paused: Boolean(room.paused), autoPaused: Boolean(room.autoPaused), round: room.round, opts: optsOf(room), first: normFirst(room.first) },
           meId: uid,
           spectator: isSpec(),
+          watching: isSpec() && room.players.some(p => p.id === watchId) ? watchId : null,
           spectators: (room.spectators || []).map(s => ({ id: s.id, name: s.name })),
           swapIn: Object.keys(swaps).filter(f => swaps[f] && swaps[f].to === uid && room.players.some(p => p.id === f)).map(f => ({ fromId: f, at: swaps[f].at })),
           swapOut: swaps[uid] && room.players.some(p => p.id === swaps[uid].to) ? { toId: swaps[uid].to, at: swaps[uid].at } : null,
@@ -1053,6 +1073,7 @@
       function onPriv(next) { if (closed) return; priv = next; sync(); }
 
       function cleanup() {
+        if (watchOff) { try { watchOff(); } catch (e) { /* 忽略 */ } watchOff = null; }
         offs.forEach(off => { try { off(); } catch (e) { /* 忽略 */ } });
         offs.length = 0;
         timers.forEach(t => clearInterval(t));
@@ -1070,6 +1091,10 @@
       const ERRORS = { network: "連線不穩，請稍後再試", perm: "沒有權限：請先在 Firebase 開放 UNO 房間規則", login: "請先登入", gone: "房間已不存在" };
       function send(action) {
         if (!action || (closed && action.type !== A.LEAVE)) return;
+        if (action.type === A.WATCH) {   // 只改自己的視角，不用送到伺服器
+          if (isSpec()) { setWatch(action.playerId || null); sync(); }
+          return;
+        }
         chain = chain.then(async () => {
           try {
             const res = await safe(() => exec(code, action, uid))();
