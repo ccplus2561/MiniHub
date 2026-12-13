@@ -112,13 +112,14 @@
     gone: "找不到這組代碼的房間，可能已經關閉了。",
     pass: "密碼錯誤，請再試一次。",
     owner: "只有房主可以刪除房間。",
+    owned_limit: "你已經創建過房間了，一個玩家只能創建一個房間。",
     full: "這個房間已滿，試試其他房間吧。",
     started: "這個房間已經開始遊戲了，等下一局再加入吧。",
     exists: "房間代碼重複，請再試一次。",
     badpass: "房間密碼必須是 6 位數字。"
   };
   const netError = result => {
-    const base = NET_ERRORS[result && result.error] || "操作失敗，請稍後再試。";
+    const base = NET_ERRORS[result && result.error === "owned" ? "owned_limit" : result && result.error] || "操作失敗，請稍後再試。";
     const code = result && result.code && (result.error === "network" || result.error === "perm" || !NET_ERRORS[result.error]) ? `（${result.code}）` : "";
     return base + code;
   };
@@ -458,6 +459,16 @@
     try {
       // 還在其他房間裡：先回去或離開，避免同時待在兩個房間
       const mine = await NET.mine();
+      // 一個玩家只能創建一個房間：先看伺服器查到的，查不到（逾時）再用大廳列表備援
+      const owned = (mine.ok ? mine.rooms : []).find(entry => entry.owner) || state.rooms.find(entry => entry.owner) || null;
+
+      if (owned) {
+        closeModal(false);
+        showToast(NET_ERRORS.owned_limit, "error");
+        sound.error();
+        offerResume(owned);
+        return;
+      }
 
       if (mine.ok && mine.rooms.length) {
         closeModal(false);
@@ -484,6 +495,13 @@
       }
 
       if (!result.ok) {
+        if (result.error === "owned") {
+          closeModal(false);
+          showToast(NET_ERRORS.owned_limit, "error");
+          sound.error();
+          if (result.room) offerResume(result.room);
+          return;
+        }
         showToast(netError(result), "error");
         sound.error();
         return;

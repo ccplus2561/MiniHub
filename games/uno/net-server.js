@@ -1162,6 +1162,12 @@
     const m = me();
     if (!m.uid) return { ok: false, error: "login" };
     if (password && !/^\d{6}$/.test(String(password))) return { ok: false, error: "badpass" };
+    // 一個玩家只能創建一個房間（伺服器端再擋一次，避免多裝置／連點／畫面資料過期）
+    try {
+      const mineRows = await run(c => c.mine(m.uid), 5000, 3000);
+      const owned = (mineRows || []).filter(r => r.hostId === m.uid).sort((a, b) => b.at - a.at)[0];
+      if (owned) return { ok: false, error: "owned", room: toLobby(owned) };
+    } catch (e) { /* 查不到就交給大廳那邊的檢查 */ }
     const salt = password ? randomSalt() : "";
     const room = {
       code, name, visibility: password ? "private" : "public", passSalt: salt, passHash: password ? await hashPass(password, salt) : "",
