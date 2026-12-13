@@ -42,6 +42,7 @@
   const STALE_MS = 70000;     // 超過這麼久沒心跳 = 顯示斷線
   const GRACE_MS = 10000;      // 輪到別人且超時後，多等幾秒才代為出牌
   const EVENT_KEEP = 12;
+  const HISTORY_KEEP = 10;   // 出牌紀錄保留幾張
   const ITEM_START = { draw_ten: 0, mirror_shield: 0, rotation: 0, swap_hand: 0 };   // 道具只靠牌堆裡唯一的那張道具卡取得
   const MAX_SPECTATORS = 20;     // 觀摩人數上限
   const SPEC_STALE_MS = 300000;  // 觀摩者超過這麼久沒心跳就請出房間
@@ -370,7 +371,8 @@
     r.table = {
       topCard: { id: start.id, face: start.face }, currentColor: P.cardColor(start.face), direction: 1,
       turnPlayerId: (starter || r.players[Math.floor(Math.random() * r.players.length)]).id,
-      turnSeconds: TURN_SECONDS, turnStartedAt: Date.now(), drawPileCount: 0, drew: false
+      turnSeconds: TURN_SECONDS, turnStartedAt: Date.now(), drawPileCount: 0, drew: false,
+      history: [{ face: start.face, by: null, color: P.cardColor(start.face) }]   // 出牌紀錄（最近 10 張，最後一筆 = 桌上這張）
     };
     // 每人從洗好的牌堆依序拿 7 張（同一副牌、同一個交易，所以不可能重複）
     r.players.forEach(p => {
@@ -780,6 +782,7 @@
         if (me_.handCount !== 1) me_.saidUno = false;
         ev(ctx, { type: E.CARD_PLAYED, playerId: uid, card: { id: card.id, face: card.face }, chosenColor: action.chosenColor || null });
         const steps = applyCard(ctx, uid, card, action.chosenColor, count);
+        r.table.history = (r.table.history || []).concat({ face: card.face, by: uid, color: P.cardColor(card.face) || action.chosenColor || null, ...(count > 1 ? { count } : {}) }).slice(-HISTORY_KEEP);
         if (!pr.hand.length) {
           if (r.table.pending) takePending(ctx, r.players[stepIdx(r, idxOf(r, uid), 1)].id);
           finishRound(ctx, uid);
@@ -941,7 +944,7 @@
             id: p.id, name: p.name, seat: seatMap.get(p), bot: Boolean(p.bot), isReady: Boolean(p.isReady), handCount: p.handCount || 0, saidUno: Boolean(p.saidUno),
             connected: Boolean(p.bot) || p.id === uid || (p.connected !== false && now - (seen[p.id] ? seen[p.id].at : now) < STALE_MS)
           })),
-          table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0,
+          table: room.table ? { topCard: room.table.topCard, currentColor: room.table.currentColor, direction: room.table.direction, turnPlayerId: room.table.turnPlayerId, turnSeconds: room.table.turnSeconds, turnStartedAt: turnAt, drawPileCount: room.table.drawPileCount, pending: room.table.pending || 0, history: (room.table.history || []).map(h => ({ ...h })),
             lastPlay: room.table.lastPlay ? { by: room.table.lastPlay.by, face: room.table.lastPlay.face } : null,
             dispute: room.table.dispute ? { targetId: room.table.dispute.targetId, byId: room.table.dispute.byId, startedAt: disputeAt, seconds: DISPUTE_MS / 1000 } : null } : null,
           // 出牌提示（房主設定）：開啟 = 只有能出的牌 playable；關閉 = 輪到我時每張都能點，不透露哪些能出（真正能不能出仍由伺服器判斷）

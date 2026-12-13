@@ -288,7 +288,7 @@
             <div class="pile-row">
               <div class="pile"><div class="pile-slot draw-pile" data-draw-pile role="button" tabindex="0" aria-label="抽牌（點牌堆抽一張）"><img src="assets/card_back.svg" alt=""><img src="assets/card_back.svg" alt=""><img src="assets/card_back.svg" alt=""></div><span data-room-draw-label>牌堆</span><div class="pile-badge" data-pile-badge hidden></div></div>
               <div class="direction-ring" data-room-direction title="出牌方向" aria-label="出牌方向：順時針">↻</div>
-              <div class="pile"><div class="pile-slot discard-slot" data-room-discard aria-hidden="true">✦<img class="discard-top" data-room-discard-img alt="" hidden></div><span>棄牌堆</span><span class="color-chip" data-room-color><i></i><span></span></span></div>
+              <div class="pile"><div class="pile-slot discard-slot" data-room-discard role="button" tabindex="0" aria-label="查看上一張牌與出牌紀錄">✦<img class="discard-top" data-room-discard-img alt="" hidden></div><span>棄牌堆</span><span class="color-chip" data-room-color><i></i><span></span></span></div>
             </div>
             <div class="invite-card">
               <div class="table-status" role="status"><span data-room-status></span><span class="dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span><small data-room-hint></small></div>
@@ -521,6 +521,43 @@
     }
     if (!isSpectator()) table.appendChild(createSeat(getMe(), 0, "seat-me-slot", { isTurn: turnId === state.meId }));
     ui.justJoined.clear();
+  }
+
+  // ---------- 上一張牌 / 出牌紀錄 ----------
+  function openDiscardHistory() {
+    const history = (state.table && state.table.history) || [];
+    const who = entry => (entry.by ? displayName(entry.by) : "開局牌");
+    const note = entry => `${cardLabel(entry.face)}${entry.face.startsWith("wild") && entry.color ? `，指定${COLOR_NAMES[entry.color]}` : ""}${entry.count > 1 ? `（一次 ${entry.count} 張）` : ""}`;
+    const nodes = [overlayHead("HISTORY", "出牌紀錄", "點桌上的棄牌堆可以隨時查看。")];
+    const prev = history.length > 1 ? history[history.length - 2] : null;
+    const box = el("div", "hist-prev");
+    box.appendChild(el("div", "hist-label", "上一張牌"));
+    if (prev) {
+      const img = el("img", "hist-prev-img");
+      img.src = `assets/${prev.face}.svg`;
+      img.alt = cardLabel(prev.face);
+      box.appendChild(img);
+      box.appendChild(el("div", "hist-note", `${who(prev)}：${note(prev)}`));
+    } else {
+      box.appendChild(el("div", "hist-note", "還沒有上一張牌"));
+    }
+    nodes.push(box);
+    const list = el("div", "hist-list");
+    list.appendChild(el("div", "hist-label", `最近 ${history.length} 張（新 → 舊）`));
+    history.slice().reverse().forEach((entry, index) => {
+      const row = el("div", `hist-row${index === 0 ? " is-top" : ""}`);
+      const img = el("img", "hist-img");
+      img.src = `assets/${entry.face}.svg`;
+      img.alt = "";
+      row.appendChild(img);
+      row.appendChild(el("span", "hist-text", `${index === 0 ? "【桌上】" : ""}${who(entry)}：${note(entry)}`));
+      list.appendChild(row);
+    });
+    nodes.push(list);
+    const actions = el("div", "ov-actions");
+    actions.appendChild(overlayButton("關閉", "is-primary", { ovClose: "" }));
+    nodes.push(actions);
+    showOverlay(nodes, { label: "出牌紀錄", className: "is-compact" });
   }
 
   // ---------- 換座位 ----------
@@ -1388,6 +1425,10 @@
     } else if (hit("[data-room-share]")) {
       sound.tap();
       shareLink(hit("[data-room-share]"));
+    } else if (hit("[data-room-discard]")) {
+      if (!state.table) return;
+      sound.tap();
+      openDiscardHistory();
     } else if (hit("[data-room-addbot]")) {
       if (!isHost() || inGame()) return;
       sound.tap();
@@ -2451,7 +2492,7 @@
     // 用 Tab 停在某個按鈕上時，Enter／空白鍵交給那個按鈕
     const focused = target.closest && target.closest("button, [role=\"button\"]");
     if (confirmKey && focused && focused.matches(":focus-visible")) {
-      if (focused.matches("[data-draw-pile], .seat[data-seat-index]")) { event.preventDefault(); focused.click(); }
+      if (focused.matches("[data-draw-pile], [data-room-discard], .seat[data-seat-index]")) { event.preventDefault(); focused.click(); }
       return;
     }
 
