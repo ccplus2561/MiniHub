@@ -1201,3 +1201,19 @@ body.is-in-room .ambient { display: none; }
 .watch-chip small { font-size: 11px; font-weight: 700; opacity: .75; }
 .watch-chip.is-active { background: var(--yellow); border-color: transparent; color: #2b1d05; }
 .watch-chip:active { transform: scale(.96); }
+
+/* 聊天室新訊息：彈出一下 */
+.chat-toast {
+  position: fixed; z-index: 12; left: 50%; top: 132px; transform: translateX(-50%); max-width: min(360px, calc(100% - 32px));
+  display: flex; align-items: baseline; gap: 8px; padding: 9px 16px; border-radius: 16px; cursor: pointer;
+  background: rgba(21, 24, 43, .96); border: 1px solid rgba(245, 166, 35, .7); color: var(--cream);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .4); font-size: 14px; font-weight: 700; text-align: left;
+}
+.chat-toast[hidden] { display: none; }
+.chat-toast.is-in { animation: chat-toast-in .28s ease-out both; }
+.chat-toast b { flex: 0 0 auto; color: var(--yellow); font-weight: 900; }
+.chat-toast span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.chat-toast span.is-emoji { font-size: 22px; line-height: 1.2; }
+@keyframes chat-toast-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 720px) { .chat-toast { top: calc(108px + env(safe-area-inset-top, 0px)); } }
+@media (prefers-reduced-motion: reduce) { .chat-toast.is-in { animation: none; } }

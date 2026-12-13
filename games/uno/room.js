@@ -368,6 +368,7 @@
       <div class="judge-bar" data-judge role="group" aria-label="裁判" hidden></div>
       <div class="item-tip" data-item-tip role="status" hidden></div>
       <div class="room-notice" data-room-notice role="status" hidden></div>
+      <button class="chat-toast" type="button" data-chat-toast aria-live="polite" hidden></button>
       <div class="ov-backdrop" data-ov hidden>
         <section class="ov-card" data-ov-card role="dialog" aria-modal="true" tabindex="-1"></section>
       </div>`;
@@ -1540,6 +1541,9 @@
       const cardId = hit(".hand-card").dataset.cardId;
       if (compactHandQuery.matches && ui.selectedId === cardId && isMyTurn()) playCard(cardId);
       else dispatch({ type: UI.SELECT_CARD, cardId });
+    } else if (hit("[data-chat-toast]")) {
+      hideChatToast();
+      if (screen.querySelector("[data-chat-pop]").hidden) toggleChat();
     } else if (hit("[data-chat-send]")) {
       submitChat();
     } else if (hit("[data-chat-close]")) {
@@ -2012,8 +2016,29 @@
     ui.chatLog.push({ playerId: event.playerId, name: nameOf(event.playerId) || "玩家", text: event.text });
     ui.chatLog = ui.chatLog.slice(-60);
     const pop = screen.querySelector("[data-chat-pop]");
-    if (pop.hidden && event.playerId !== state.meId) screen.querySelector('[data-tool="chat"]').classList.add("has-unread");
+    if (pop.hidden && event.playerId !== state.meId) {
+      screen.querySelector('[data-tool="chat"]').classList.add("has-unread");
+      showChatToast(nameOf(event.playerId) || "玩家", event.text);
+    }
     renderChatLog();
+  }
+  // 聊天室沒打開時，新訊息從上方彈出來一下（點一下直接打開聊天室）
+  let chatToastTimer = 0;
+  function showChatToast(name, text) {
+    const toast = screen.querySelector("[data-chat-toast]");
+    toast.textContent = "";
+    toast.appendChild(el("b", "", name));
+    toast.appendChild(el("span", isEmojiText(text) ? "is-emoji" : "", text));
+    toast.hidden = false;
+    toast.classList.remove("is-in");
+    void toast.offsetWidth;
+    toast.classList.add("is-in");
+    window.clearTimeout(chatToastTimer);
+    chatToastTimer = window.setTimeout(hideChatToast, 3800);
+  }
+  function hideChatToast() {
+    window.clearTimeout(chatToastTimer);
+    if (screen) screen.querySelector("[data-chat-toast]").hidden = true;
   }
   function renderChatLog() {
     const log = screen.querySelector("[data-chat-log]");
@@ -2044,6 +2069,7 @@
     const tool = screen.querySelector('[data-tool="chat"]');
     tool.setAttribute("aria-expanded", String(open));
     if (open) {
+      hideChatToast();
       tool.classList.remove("has-unread");
       renderChatLog();
       screen.querySelector("[data-chat-input]").focus({ preventScroll: true });
@@ -2689,6 +2715,7 @@
     const callback = onLeave;
     Object.values(ui.bubbles).forEach(bubble => window.clearTimeout(bubble.timer));
     window.clearTimeout(tipTimer);
+    hideChatToast();
     window.clearTimeout(restartTimer.warn);
     (restartTimer.ticks || []).forEach(id => window.clearTimeout(id));
     window.clearTimeout(announceMyTurn.timer);
