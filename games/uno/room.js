@@ -749,7 +749,7 @@
       const info = [state.table.direction === 1 ? "順時針" : "逆時針", `顏色：${COLOR_LABELS[state.table.currentColor]}`, `牌堆 ${state.table.drawPileCount} 張`];
       if (state.table.pending) info.push(`累積 +${state.table.pending}`);
       const short = `${state.table.direction === 1 ? "↻" : "↺"} ${donePlace ? `你第 ${donePlace} 名` : (myTurn ? "輪到你出牌" : `等待 ${nameOf(state.table.turnPlayerId)}`)}${state.table.pending ? ` ・ 累積 +${state.table.pending}` : ""}`;
-      label.textContent = compactHandQuery.matches ? short : `${base} ・ ${info.join(" ・ ")}`;
+      label.textContent = short;   // 回合提示固定用精簡版（小標籤），完整資訊在牌桌中央
       restartTimer(`${state.table.turnPlayerId}:${state.table.turnStartedAt}`);
     } else {
       label.textContent = "等待結算…";

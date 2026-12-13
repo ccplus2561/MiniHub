@@ -130,3 +130,74 @@
 .key-help kbd { justify-self: start; padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(247, 240, 220, .5); border-bottom-width: 3px; font: inherit; font-weight: 900; font-size: 13px; }
 /* 純觸控裝置不顯示按鍵說明 */
 @media (hover: none) and (pointer: coarse) { .room-screen .tool-keys { display: none; } }
+
+/* ================================
+   對局操作區：不佔版面，改成浮在牌的旁邊
+   - 底部整條操作列移除，牌桌空間變大
+   - 計時條變成貼在畫面最下緣的細線，回合文字變成小標籤
+   - 整理／出牌／UNO! 浮在手牌右側，駁回／抓 UNO 浮在手牌左側
+   ================================ */
+.room-screen:not([data-phase="waiting"]) .room-actions {
+  position: absolute !important; left: 0; right: 0; bottom: 0; height: 0; padding: 0 !important; border: 0;
+  background: none; box-shadow: none !important; overflow: visible; pointer-events: none; z-index: 7;
+}
+.room-screen:not([data-phase="waiting"]) .game-actions { display: block; width: 0; height: 0; gap: 0; }
+.room-screen:not([data-phase="waiting"]) .turn-timer { display: contents; }
+.room-screen:not([data-phase="waiting"]) .timer-track {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; background: rgba(247, 240, 220, .12);
+}
+.room-screen:not([data-phase="waiting"]) .timer-fill { border-radius: 0; }
+.room-screen:not([data-phase="waiting"]) .turn-label {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: calc(100% - 190px);
+  padding: 2px 12px; border-radius: 999px; background: rgba(21, 24, 43, .88); border: 1px solid rgba(247, 240, 220, .22);
+  font-size: 12px; line-height: 18px; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.room-screen:not([data-phase="waiting"]) .turn-label.is-mine { border-color: rgba(245, 166, 35, .8); }
+
+/* 右側：整理／出牌／UNO! */
+.room-screen:not([data-phase="waiting"]) .game-buttons {
+  position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: auto; display: flex; flex-direction: column; align-items: stretch; gap: 8px; pointer-events: auto;
+}
+.room-screen:not([data-phase="waiting"]) .game-buttons .room-action {
+  min-width: 84px; min-height: 42px; padding: 0 12px; font-size: 15px; flex: 0 0 auto;
+  background-color: rgba(21, 24, 43, .92); box-shadow: 0 6px 16px rgba(0, 0, 0, .45);
+}
+.room-screen:not([data-phase="waiting"]) .game-buttons .room-action.is-play { background-color: var(--green); }
+.room-screen:not([data-phase="waiting"]) .game-buttons .room-action.is-uno { background-color: var(--red); }
+.room-screen:not([data-phase="waiting"]) .game-buttons .room-action:disabled { opacity: .55; }
+
+/* 左側：駁回出牌／抓 UNO（桌機常駐、沒得用時變淡；手機只在能用時浮出） */
+.room-screen:not([data-phase="waiting"]) .judge-row {
+  position: absolute; left: max(12px, env(safe-area-inset-left)); right: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 8px; pointer-events: none;
+}
+.room-screen:not([data-phase="waiting"]) .room-action.is-judge {
+  pointer-events: auto; min-height: 38px; max-width: none; padding: 0 12px; font-size: 13px; box-shadow: 0 6px 16px rgba(0, 0, 0, .45);
+  background-color: rgba(21, 24, 43, .92);
+}
+.room-screen:not([data-phase="waiting"]) .room-action.is-judge:not(.is-live) { opacity: .5; }
+.room-screen:not([data-phase="waiting"]) .room-action.is-judge.is-reject.is-live:not(:disabled) { background-color: rgba(226, 62, 87, .95); }
+.room-screen:not([data-phase="waiting"]) .room-action.is-judge.is-catch.is-live:not(:disabled) { background-color: var(--yellow); }
+
+/* 整理選單：跟著按鈕出現在右側 */
+.room-screen .sort-pop, body.is-in-room .sort-pop { left: auto; right: calc(108px + env(safe-area-inset-right, 0px)); transform: none; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+
+/* 手機：按鈕縮小，手牌兩側留位置，駁回／抓 UNO 只在能用時出現 */
+@media (max-width: 720px), (max-height: 560px) and (orientation: landscape) {
+  .room-screen[data-phase="playing"] .hand-fan { padding-inline: 76px; }
+  .room-screen:not([data-phase="waiting"]) .game-buttons { gap: 6px; }
+  .room-screen:not([data-phase="waiting"]) .game-buttons .room-action { min-width: 64px; min-height: 38px; font-size: 14px; padding: 0 8px; }
+  .room-screen:not([data-phase="waiting"]) .room-action.is-judge { display: none; min-height: 36px; font-size: 12px; padding: 0 10px; }
+  .room-screen:not([data-phase="waiting"]) .room-action.is-judge.is-live:not(:disabled) { display: inline-block; opacity: 1; }
+  .room-screen:not([data-phase="waiting"]) .turn-label { max-width: calc(100% - 170px); bottom: 8px; }
+  .room-screen .sort-pop { right: calc(84px + env(safe-area-inset-right, 0px)); }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .room-screen:not([data-phase="waiting"]) .game-buttons { gap: 4px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .room-screen:not([data-phase="waiting"]) .game-buttons .room-action { min-height: 30px; min-width: 56px; font-size: 12px; }
+  .room-screen:not([data-phase="waiting"]) .judge-row { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* 牌數徽章：不要繼承頭像的深色字（黃色頭像會讓數字看不見） */
+.seat-count, .seat-count b { color: var(--cream); }
