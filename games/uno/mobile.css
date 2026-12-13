@@ -17,6 +17,24 @@
 .tool-more { display: contents; }
 .tool-toggle { display: none; }
 
+/* 右側工具列排序（房主、玩家共用，房主專屬按鈕只是多出來放在最後）：
+   常用（聊天室、道具）→ 檢視／說明（上帝、規則、圖鑑、按鍵）→ 房主專用（設定、暫停、結束）
+   設定、暫停、結束只有房主看得到，玩家那邊自動隱藏，順序仍然連貫 */
+.table-tools .tool-toggle { order: 0; }
+.table-tools [data-tool="chat"] { order: 1; }
+.table-tools [data-tool="items"] { order: 2; }
+.table-tools [data-tool="view"] { order: 3; }
+.table-tools [data-tool="rules"] { order: 4; }
+.table-tools [data-tool="guide"] { order: 5; }
+.table-tools [data-tool="keys"] { order: 6; }
+.table-tools [data-tool="settings"] { order: 7; }
+.table-tools [data-tool="pause"] { order: 8; }
+.table-tools [data-tool="end"] { order: 9; }
+/* 桌機直排：房主專用區跟一般按鈕隔開一點 */
+@media (min-width: 721px) and (min-height: 561px) {
+  .table-tools [data-tool="settings"], .table-tools [data-tool="pause"] { margin-top: 8px; }
+}
+
 /* ================================
    手機版（直式＋橫式）
    ================================ */
