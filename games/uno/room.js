@@ -523,6 +523,38 @@
     ui.justJoined.clear();
   }
 
+  // ---------- 擲骰子決定誰先出牌（骰子面數 = 人數） ----------
+  async function rollDice(roll) {
+    if (!roll || !roll.sides || !ui) return;
+    const session = ui;
+    const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+    const die = el("div", "dice-face", "?");
+    const text = el("p", "dice-text", `擲骰子決定誰先出牌（1～${roll.sides}，依座位順序）`);
+    const wrap = el("div", "dice-wrap");
+    wrap.appendChild(die);
+    wrap.appendChild(text);
+    showOverlay([overlayHead("DICE", "擲骰子"), wrap], { label: "擲骰子", className: "is-compact", dismissible: false });
+    if (!reduceMotion()) {
+      die.classList.add("is-rolling");
+      let delay = 60;
+      for (let spent = 0; spent < 1600; spent += delay) {
+        die.textContent = String(1 + Math.floor(Math.random() * roll.sides));
+        sound.tick();
+        await wait(delay);
+        if (ui !== session) return;
+        delay = Math.min(240, Math.round(delay * 1.15));
+      }
+      die.classList.remove("is-rolling");
+    } else {
+      await wait(400);
+    }
+    die.classList.add("is-landed");
+    die.textContent = String(roll.value);
+    text.textContent = `骰到 ${roll.value}！${roll.playerId === state.meId ? "你" : (nameOf(roll.playerId) || "玩家")} 先出牌`;
+    await wait(1600);
+    if (ui === session && die.isConnected) closeOverlay();
+  }
+
   // ---------- 上一張牌 / 出牌紀錄 ----------
   function openDiscardHistory() {
     const history = (state.table && state.table.history) || [];
@@ -1142,8 +1174,9 @@
     [E.DEALT]: {
       animated: true,
       before: () => { ui.dealing = true; },
-      after: async () => {
+      after: async event => {
         await dealAnimation();
+        await rollDice(event.roll);
         ui.dealing = false;
         checkTurnChange();
       }

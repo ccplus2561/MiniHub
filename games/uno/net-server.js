@@ -368,9 +368,11 @@
     // 開局桌上的牌：強制只能是數字牌（從牌堆裡隨機挑一張，不會被發進任何人手裡）
     const nums = ctx.deck.draw.map((c, i) => (c.face.startsWith("num") ? i : -1)).filter(i => i >= 0);
     const start = ctx.deck.draw.splice(nums[Math.floor(Math.random() * nums.length)], 1)[0];
+    // 電腦隨機：擲一顆「面數 = 人數」的骰子，點數 k = 依座位順序的第 k 位玩家先出牌
+    const rolled = starter ? null : Math.floor(Math.random() * r.players.length);
     r.table = {
       topCard: { id: start.id, face: start.face }, currentColor: P.cardColor(start.face), direction: 1,
-      turnPlayerId: (starter || r.players[Math.floor(Math.random() * r.players.length)]).id,
+      turnPlayerId: (starter || r.players[rolled]).id,
       turnSeconds: TURN_SECONDS, turnStartedAt: Date.now(), drawPileCount: 0, drew: false,
       history: [{ face: start.face, by: null, color: P.cardColor(start.face) }]   // 出牌紀錄（最近 10 張，最後一筆 = 桌上這張）
     };
@@ -385,7 +387,8 @@
     r.table.drawPileCount = ctx.deck.draw.length;
     const bad = auditCards(ctx);
     if (bad) return { error: "deck_error", message: `發牌檢查失敗（${bad}），請再按一次開始` };
-    ev(ctx, { type: E.DEALT, round: r.round });
+    if (rolled !== null) r.table.rollAt = r.table.turnStartedAt;   // 讓電腦等骰子動畫播完再出牌
+    ev(ctx, { type: E.DEALT, round: r.round, ...(rolled !== null ? { roll: { sides: r.players.length, value: rolled + 1, playerId: r.players[rolled].id } } : {}) });
     return true;
   }
 
@@ -1055,7 +1058,7 @@
         }
         const turnP = room.players.find(p => p.id === t.turnPlayerId);
         if (turnP && turnP.bot && Date.now() - turnAt < t.turnSeconds * 1000) {   // 輪到電腦：想一下再出（排第一的真人先動，其他人備援）
-          const delay = BOT_THINK_MS + (t.turnStartedAt % 1200) + botRank() * 2500;
+          const delay = BOT_THINK_MS + (t.turnStartedAt % 1200) + botRank() * 2500 + (t.rollAt === t.turnStartedAt ? 4500 : 0);
           if (Date.now() - turnAt < delay || Date.now() - lastAuto < 2500) return;
           lastAuto = Date.now();
           autoBusy = true;
