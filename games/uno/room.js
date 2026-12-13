@@ -88,6 +88,7 @@
       swapOutKey: "",
       swapPromptTimer: 0,
       selectedId: null,     // 選中的手牌
+      cursorId: null,       // 鍵盤游標停在哪張牌
       pendingWildId: null,  // 等待選色的萬用牌
       busy: false,          // 動畫播放中
       dealing: false,       // 發牌動畫中（先不宣告輪到你）
@@ -313,6 +314,7 @@
           <button class="tool-btn" type="button" data-tool="pause" aria-label="暫停遊戲" hidden><span class="tool-icon" aria-hidden="true" data-pause-icon>⏸</span><span class="tool-label" data-pause-label>暫停</span></button>
           <button class="tool-btn is-danger" type="button" data-tool="end" aria-label="結束遊戲" hidden><span class="tool-icon" aria-hidden="true">⏹</span><span class="tool-label">結束</span></button>
           <button class="tool-btn" type="button" data-tool="guide" aria-label="UNO 牌圖鑑"><span class="tool-icon" aria-hidden="true">🗂</span><span class="tool-label">圖鑑</span></button>
+          <button class="tool-btn tool-keys" type="button" data-tool="keys" aria-label="鍵盤操作說明"><span class="tool-icon" aria-hidden="true">⌨</span><span class="tool-label">按鍵</span></button>
           </div>
           <button class="tool-btn" type="button" data-tool="chat" aria-expanded="false" aria-label="聊天室"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 19 17h-7l-4.5 3.5V17H5a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="8.5" cy="10.5" r="1.3" fill="currentColor"/><circle cx="12" cy="10.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.3" fill="currentColor"/></svg></span><span class="tool-label">聊天室</span></button>
           <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.2" transform="rotate(-14 12 14)" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".65"/><rect x="6.5" y="4" width="11" height="14" rx="2.2" transform="rotate(12 12 11)" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 7.2l1 2.1 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3z" fill="currentColor" transform="rotate(12 12 11)"/></svg></span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
@@ -799,6 +801,7 @@
       button.classList.toggle("is-playable", playable && hintOn);
       button.classList.toggle("is-dim", game && hintOn && !playable);
       button.classList.toggle("is-selected", playable && ui.selectedId === card.id);
+      button.classList.toggle("is-cursor", ui.cursorId === card.id);
       button.style.setProperty("--rot", `${offset * rotStep}deg`);
       button.style.setProperty("--lift", `${offset * offset * liftStep}px`);
       if (!game) button.tabIndex = -1;
@@ -1437,6 +1440,9 @@
     } else if (hit('[data-tool="end"]')) {
       sound.tap();
       requestEnd();
+    } else if (hit('[data-tool="keys"]')) {
+      sound.tap();
+      openKeyHelp();
     } else if (hit('[data-tool="view"]')) {
       toggleView();
     } else if (hit('[data-tool="settings"]')) {
@@ -2318,34 +2324,152 @@
     if (winnerIsMe) fx.confetti(isGame ? 110 : 60);
   }
 
-  function handleKeydown(event) {
-    if (!screen || screen.hidden) return;
-    if (!MiniHub.kbdOn()) return;
-    const backdrop = screen.querySelector("[data-ov]");
-    if (event.key === "Escape") {
-      if (!backdrop.hidden) {
-        if (overlayDismissible) closeOverlay();
-      } else {
-        closeChat();
-      }
-    } else if ((event.key === "Enter" || event.key === " ") && backdrop.hidden && event.target.closest && event.target.closest("[data-draw-pile]")) {
+  // ---------- 鍵盤控制 ----------
+  // 用 event.code 判斷字母鍵，注音／中文輸入法開著也能操作
+  const KEY_HELP = [
+    ["← →", "移動選牌"], ["↑ / Enter / 空白鍵", "打出選中的牌"], ["↓", "取消選牌"],
+    ["D", "抽牌"], ["U", "喊 UNO"], ["C", "抓 UNO"], ["R", "駁回出牌"], ["B", "收回（被駁回時）"],
+    ["S", "整理手牌"], ["T", "聊天室"], ["I", "道具"], ["V", "切換視角"], ["P", "暫停／繼續（房主）"],
+    ["Enter", "開始遊戲／準備（等待室）"], ["1～4", "選顏色、選張數"], ["H", "顯示這份說明"], ["Esc", "關閉視窗／離開房間"]
+  ];
+  function openKeyHelp() {
+    const list = el("div", "key-help");
+    KEY_HELP.forEach(([key, text]) => {
+      list.appendChild(el("kbd", "", key));
+      list.appendChild(el("span", "", text));
+    });
+    const actions = el("div", "ov-actions");
+    actions.appendChild(overlayButton("知道了", "is-primary", { ovClose: "" }));
+    showOverlay([overlayHead("KEYS", "鍵盤操作"), list, actions], { label: "鍵盤操作", className: "is-compact" });
+  }
+
+  const press = selector => {
+    const node = screen.querySelector(selector);
+    if (node && !node.hidden && !node.disabled) node.click();
+  };
+  const dropFocus = () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); };
+
+  function paintCursor() {
+    screen.querySelectorAll(".hand-card").forEach(node => {
+      node.classList.toggle("is-cursor", node.dataset.cardId === ui.cursorId);
+      node.classList.toggle("is-selected", node.dataset.cardId === ui.selectedId);
+    });
+  }
+  function moveCursor(step) {
+    const ids = ui.handOrder.filter(id => state.hand.some(card => card.id === id));
+    if (!ids.length) return;
+    const from = ids.indexOf(ui.cursorId || ui.selectedId);
+    ui.cursorId = from < 0 ? ids[step > 0 ? 0 : ids.length - 1] : ids[(from + step + ids.length) % ids.length];
+    const card = state.hand.find(entry => entry.id === ui.cursorId);
+    ui.selectedId = card.playable ? card.id : null;
+    dropFocus();
+    paintCursor();
+    renderControls();
+    const button = handButton(card.id);
+    if (button) button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    showNotice(cardLabel(card.face));
+    sound.tap();
+  }
+  function playCursor() {
+    const card = state.hand.find(entry => entry.id === (ui.cursorId || ui.selectedId));
+    if (!card) return;
+    if (!isMyTurn()) { sound.error(); showNotice("還沒輪到你"); return; }
+    if (!card.playable) { sound.error(); showNotice("這張牌現在不能出"); return; }
+    playCard(card.id);
+  }
+
+  // 彈窗／整理選單內：方向鍵移動焦點、數字鍵直接選
+  function navigateButtons(event, box) {
+    const buttons = Array.from(box.querySelectorAll("button:not(:disabled):not(.ov-close)"));
+    if (!buttons.length) return;
+    const arrows = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+    const digit = /^(Digit|Numpad)[1-9]$/.test(event.code) ? Number(event.code.slice(-1)) : 0;
+    if (arrows[event.key]) {
       event.preventDefault();
-      event.target.closest("[data-draw-pile]").click();
-    } else if ((event.key === "Enter" || event.key === " ") && backdrop.hidden && event.target.closest && event.target.closest(".seat[data-seat-index]")) {
-      event.preventDefault();
-      event.target.closest(".seat[data-seat-index]").click();
-    } else if (event.key === "Tab" && !backdrop.hidden) {
-      const focusable = Array.from(backdrop.querySelectorAll("button:not(:disabled)"));
-      if (!focusable.length) {
-        event.preventDefault();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      const from = buttons.indexOf(document.activeElement);
+      buttons[from < 0 ? 0 : (from + arrows[event.key] + buttons.length) % buttons.length].focus();
+    } else if (digit) {
+      const colors = buttons.filter(node => node.dataset.pickColor);
+      const count = buttons.find(node => node.dataset.playCount === String(digit));
+      const target = colors.length ? colors[digit - 1] : count || (box.matches("[data-sort-pop]") ? buttons[digit - 1] : null);
+      if (target) { event.preventDefault(); target.click(); }
     }
   }
+
+  function handleKeydown(event) {
+    if (!screen || screen.hidden || !state || !ui) return;
+    if (!MiniHub.kbdOn()) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;   // 不搶瀏覽器快捷鍵
+    const target = event.target;
+    const typing = target.matches && target.matches("input, textarea");
+    const confirmKey = event.key === "Enter" || event.key === " ";
+    const backdrop = screen.querySelector("[data-ov]");
+    const sortPop = screen.querySelector("[data-sort-pop]");
+
+    if (event.key === "Escape") {
+      if (!backdrop.hidden) { if (overlayDismissible) closeOverlay(); }
+      else if (!sortPop.hidden) closeSortPop();
+      else if (!screen.querySelector("[data-chat-pop]").hidden) closeChat();
+      else if (!event.repeat) dispatch({ type: UI.REQUEST_LEAVE });
+      return;
+    }
+    if (typing) return;
+    if (!backdrop.hidden) {
+      if (event.key === "Tab") {
+        const focusable = Array.from(backdrop.querySelectorAll("button:not(:disabled)"));
+        if (!focusable.length) { event.preventDefault(); return; }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      } else navigateButtons(event, backdrop);
+      return;
+    }
+    if (!sortPop.hidden) { navigateButtons(event, sortPop); return; }
+
+    // 用 Tab 停在某個按鈕上時，Enter／空白鍵交給那個按鈕
+    const focused = target.closest && target.closest("button, [role=\"button\"]");
+    if (confirmKey && focused && focused.matches(":focus-visible")) {
+      if (focused.matches("[data-draw-pile], .seat[data-seat-index]")) { event.preventDefault(); focused.click(); }
+      return;
+    }
+
+    const playing = isPlaying() && !isSpectator();
+    if (playing && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      moveCursor(event.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
+    if (playing && event.key === "ArrowDown") {
+      event.preventDefault();
+      ui.cursorId = ui.selectedId = null;
+      paintCursor();
+      renderControls();
+      return;
+    }
+    if (event.repeat) return;
+    if (playing && (confirmKey || event.key === "ArrowUp")) { event.preventDefault(); playCursor(); return; }
+    if (!inGame() && confirmKey) { event.preventDefault(); press("[data-room-start]"); return; }
+
+    const keys = {
+      KeyD: () => press("[data-draw-pile]"),
+      KeyU: () => press('[data-game-action="uno"]'),
+      KeyC: () => press('[data-judge-action="catch"]'),
+      KeyR: () => press('[data-judge-action="reject"]'),
+      KeyB: () => press('[data-judge-action="retract"]'),
+      KeyS: () => { press('[data-game-action="sort"]'); const first = sortPop.querySelector("button"); if (!sortPop.hidden && first) first.focus(); },
+      KeyT: () => { press('[data-tool="chat"]'); const input = screen.querySelector("[data-chat-input]"); if (!screen.querySelector("[data-chat-pop]").hidden) input.focus(); },
+      KeyI: () => { if (inGame()) press('[data-tool="items"]'); },
+      KeyV: () => toggleView(),
+      KeyP: () => press('[data-tool="pause"]'),
+      KeyH: () => openKeyHelp()
+    };
+    const run = keys[event.code];
+    if (!run) return;
+    event.preventDefault();   // 避免按下的字母被打進剛開啟的聊天輸入框
+    if (playing || !["KeyD", "KeyU", "KeyC", "KeyR", "KeyB", "KeyS"].includes(event.code)) run();
+  }
+
   // ================================
   // 進入／離開房間
   // ================================
@@ -2369,6 +2493,7 @@
       screen = buildScreen();
       document.body.appendChild(screen);
       screen.addEventListener("click", handleClick);
+      screen.addEventListener("pointerdown", () => { if (ui && ui.cursorId) { ui.cursorId = null; paintCursor(); } });
       screen.addEventListener("keydown", event => {
         if (event.key === "Enter" && event.target.matches && event.target.matches("[data-chat-input]")) { event.preventDefault(); submitChat(); }
       });

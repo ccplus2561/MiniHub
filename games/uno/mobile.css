@@ -119,3 +119,14 @@
 @media (prefers-reduced-motion: reduce) {
   .room-action.is-uno.is-urgent:not(:disabled) { animation: none; box-shadow: 0 0 0 4px var(--cream); }
 }
+
+/* ================================
+   鍵盤操作
+   ================================ */
+.room-screen .hand-card.is-cursor { z-index: 6; }
+.room-screen .hand-card.is-cursor img { outline: 4px solid var(--cream); outline-offset: 1px; border-radius: 12px; }
+.room-screen[data-phase="playing"] .hand-card.is-cursor:not(.is-selected) { --sel: -16px; }
+.key-help { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; max-height: 52vh; overflow-y: auto; font-size: 14px; }
+.key-help kbd { justify-self: start; padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(247, 240, 220, .5); border-bottom-width: 3px; font: inherit; font-weight: 900; font-size: 13px; }
+/* 純觸控裝置不顯示按鍵說明 */
+@media (hover: none) and (pointer: coarse) { .room-screen .tool-keys { display: none; } }
