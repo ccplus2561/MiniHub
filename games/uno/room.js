@@ -669,8 +669,10 @@
     if (table) {
       discardImg.src = `assets/${table.topCard.face}.svg`;
       discard.dataset.color = table.currentColor;
+      const colorChanged = chip.dataset.color !== table.currentColor;
       chip.dataset.color = table.currentColor;
       chip.querySelector("span").textContent = `目前顏色：${COLOR_LABELS[table.currentColor]}`;
+      if (colorChanged) { chip.classList.remove("is-pop"); void chip.offsetWidth; chip.classList.add("is-pop"); }   // 顏色變了（例如萬用牌指定）就彈一下提醒
     } else {
       delete discard.dataset.color;
     }

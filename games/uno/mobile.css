@@ -201,3 +201,23 @@
 
 /* 牌數徽章：不要繼承頭像的深色字（黃色頭像會讓數字看不見） */
 .seat-count, .seat-count b { color: var(--cream); }
+
+/* ================================
+   目前顏色色塊：萬用牌指定顏色後，棄牌堆下方固定顯示一塊該顏色的標籤
+   ================================ */
+.room-screen[data-phase="playing"] .pile > span.color-chip {
+  display: inline-flex; position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); white-space: nowrap;
+  gap: 6px; padding: 3px 12px 3px 8px; font-size: 13px; font-weight: 900; border: 2px solid var(--cream);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .4); color: #fff9eb; z-index: 3;
+}
+.room-screen[data-phase="playing"] .color-chip i { width: 14px; height: 14px; border: 2px solid var(--cream); background: var(--cream); }
+.room-screen[data-phase="playing"] .color-chip[data-color="red"] { background: var(--red); }
+.room-screen[data-phase="playing"] .color-chip[data-color="blue"] { background: #1b8594; }
+.room-screen[data-phase="playing"] .color-chip[data-color="yellow"] { background: var(--yellow); color: #2b1d05; }
+.room-screen[data-phase="playing"] .color-chip[data-color="green"] { background: #2a8a56; }
+.room-screen[data-phase="playing"] .color-chip.is-pop { animation: color-chip-pop .55s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes color-chip-pop { 0% { scale: .6; } 60% { scale: 1.25; } 100% { scale: 1; } }
+@media (max-height: 560px) and (orientation: landscape) {
+  .room-screen[data-phase="playing"] .pile > span.color-chip { top: 50%; left: calc(100% + 10px); transform: translateY(-50%); font-size: 11px; padding: 2px 8px 2px 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .room-screen[data-phase="playing"] .color-chip.is-pop { animation: none; } }
