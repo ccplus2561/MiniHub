@@ -65,6 +65,38 @@
     }
   }
 
+  // 短噪音：模擬紙牌摩擦、拍桌聲
+  let noiseBuffer = null;
+  function playNoise(startOffset, duration, frequency, volume) {
+    lastSoundAt = performance.now();
+    const context = allowed() && getAudioContext();
+    if (!context) return;
+    try {
+      if (context.state === "suspended") context.resume().catch(() => {});
+      if (!noiseBuffer) {
+        noiseBuffer = context.createBuffer(1, context.sampleRate / 2, context.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+      }
+      const start = context.currentTime + startOffset;
+      const source = context.createBufferSource();
+      const filter = context.createBiquadFilter();
+      const gain = context.createGain();
+      source.buffer = noiseBuffer;
+      filter.type = "bandpass";
+      filter.frequency.value = frequency;
+      filter.Q.value = 0.8;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(volume, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(window.MiniHub ? window.MiniHub.volume(context, "sfx") : context.destination);
+      source.start(start);
+      source.stop(start + duration + 0.02);
+    } catch (error) { /* 音效失敗不影響遊戲 */ }
+  }
+
   function setEnabled(value) {
     enabled = Boolean(value);
   }
@@ -116,13 +148,18 @@
     playerLeave: null, // 玩家離開
     roundEnd: null,    // 回合結算
     win: null,         // 獲勝
-    lose: null         // 落敗
+    lose: null,        // 落敗
+    swish: null,       // 往上滑出牌
+    shuffle: null,     // 洗牌
+    thud: null,        // 被罰抽多張
+    tick: null,        // 倒數最後 3 秒
+    caught: null       // 抓 UNO／駁回
   };
 
   const PLACEHOLDER_TONES = {
-    deal: [[880, 0, 0.04, "triangle", 0.018]],
-    play: [[420, 0, 0.06, "triangle", 0.035], [620, 0.04, 0.08, "triangle", 0.03]],
-    draw: [[520, 0, 0.06, "sine", 0.03], [390, 0.05, 0.08, "sine", 0.025]],
+    deal: [["noise", 0, 0.05, 2600, 0.09]],
+    play: [["noise", 0, 0.09, 1800, 0.14], [170, 0.06, 0.09, "sine", 0.07]],
+    draw: [["noise", 0, 0.13, 1100, 0.11], [390, 0.05, 0.08, "sine", 0.02]],
     yourTurn: [[659.25, 0, 0.1, "triangle", 0.04], [987.77, 0.09, 0.16, "triangle", 0.035]],
     otherTurn: [[330, 0, 0.06, "sine", 0.015]],
     skip: [[300, 0, 0.08, "square", 0.018], [300, 0.1, 0.08, "square", 0.015]],
@@ -139,7 +176,12 @@
     playerLeave: [[493.88, 0, 0.08, "sine", 0.025], [392, 0.07, 0.1, "sine", 0.02]],
     roundEnd: [[523.25, 0, 0.1, "triangle", 0.035], [659.25, 0.1, 0.1, "triangle", 0.035], [783.99, 0.2, 0.18, "triangle", 0.035]],
     win: [[523.25, 0, 0.1, "triangle", 0.04], [659.25, 0.1, 0.1, "triangle", 0.04], [783.99, 0.2, 0.1, "triangle", 0.04], [1046.5, 0.3, 0.25, "triangle", 0.04]],
-    lose: [[392, 0, 0.14, "triangle", 0.03], [349.23, 0.14, 0.14, "triangle", 0.03], [293.66, 0.28, 0.24, "triangle", 0.03]]
+    lose: [[392, 0, 0.14, "triangle", 0.03], [349.23, 0.14, 0.14, "triangle", 0.03], [293.66, 0.28, 0.24, "triangle", 0.03]],
+    swish: [["noise", 0, 0.16, 3200, 0.1]],
+    shuffle: [0, 1, 2, 3, 4, 5, 6].map(i => ["noise", i * 0.055, 0.05, 1500 + (i % 3) * 500, 0.1]),
+    thud: [[110, 0, 0.22, "sine", 0.16], ["noise", 0, 0.12, 500, 0.14]],
+    tick: [[1318.5, 0, 0.04, "square", 0.025]],
+    caught: [[880, 0, 0.08, "square", 0.03], [587.33, 0.09, 0.08, "square", 0.03], [880, 0.18, 0.14, "square", 0.03]]
   };
 
   const fileCache = {};
@@ -170,7 +212,7 @@
     lastSoundAt = performance.now();
     if (!allowed()) return;
     if (playFile(name)) return;
-    (PLACEHOLDER_TONES[name] || []).forEach(tone => playTone(...tone));
+    (PLACEHOLDER_TONES[name] || []).forEach(tone => (tone[0] === "noise" ? playNoise(...tone.slice(1)) : playTone(...tone)));
   }
 
   const events = {};

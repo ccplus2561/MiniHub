@@ -118,6 +118,15 @@
     }
   });
 
+  const fx = new Proxy({}, {
+    get: (_, name) => (...args) => {
+      try { if (window.UnoFx) window.UnoFx[name](...args); } catch (error) { /* 特效失敗不影響遊戲 */ }
+    }
+  });
+  function buzz(pattern) {
+    try { if (pattern && navigator.vibrate) navigator.vibrate(pattern); } catch (error) { /* 忽略 */ }
+  }
+
   // ---------- 動畫工具 ----------
   const mq = query => (window.matchMedia ? window.matchMedia(query) : { matches: false });
   const reducedMotionQuery = mq("(prefers-reduced-motion: reduce)");
@@ -296,12 +305,15 @@
         </div>
         <div class="swap-pending" data-swap-pending hidden role="status"><span data-swap-pending-text></span><button type="button" data-swap-cancel>取消</button></div>
         <div class="table-tools">
+          <button class="tool-btn tool-toggle" type="button" data-more aria-expanded="false" aria-label="更多功能"><span class="tool-icon" aria-hidden="true">☰</span><span class="tool-label">選單</span></button>
+          <div class="tool-more">
           <button class="tool-btn" type="button" data-tool="view" aria-label="切換成上帝視角"><span class="tool-icon" aria-hidden="true">◎</span><span class="tool-label">上帝</span></button>
           <button class="tool-btn" type="button" data-tool="settings" aria-label="遊戲設定" hidden><span class="tool-icon" aria-hidden="true">⚙</span><span class="tool-label">設定</span></button>
           <button class="tool-btn" type="button" data-tool="rules" aria-label="查看本房規則"><span class="tool-icon" aria-hidden="true">📖</span><span class="tool-label">規則</span></button>
           <button class="tool-btn" type="button" data-tool="pause" aria-label="暫停遊戲" hidden><span class="tool-icon" aria-hidden="true" data-pause-icon>⏸</span><span class="tool-label" data-pause-label>暫停</span></button>
           <button class="tool-btn is-danger" type="button" data-tool="end" aria-label="結束遊戲" hidden><span class="tool-icon" aria-hidden="true">⏹</span><span class="tool-label">結束</span></button>
           <button class="tool-btn" type="button" data-tool="guide" aria-label="UNO 牌圖鑑"><span class="tool-icon" aria-hidden="true">🗂</span><span class="tool-label">圖鑑</span></button>
+          </div>
           <button class="tool-btn" type="button" data-tool="chat" aria-expanded="false" aria-label="聊天室"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 19 17h-7l-4.5 3.5V17H5a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="8.5" cy="10.5" r="1.3" fill="currentColor"/><circle cx="12" cy="10.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.3" fill="currentColor"/></svg></span><span class="tool-label">聊天室</span></button>
           <button class="tool-btn" type="button" data-tool="items" aria-label="道具"><span class="tool-icon" aria-hidden="true"><svg class="ui-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="7" width="11" height="14" rx="2.2" transform="rotate(-14 12 14)" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".65"/><rect x="6.5" y="4" width="11" height="14" rx="2.2" transform="rotate(12 12 11)" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 7.2l1 2.1 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3z" fill="currentColor" transform="rotate(12 12 11)"/></svg></span><span class="tool-label">道具</span><b class="tool-badge" data-room-item-total>5</b></button>
         </div>
@@ -407,6 +419,7 @@
     const seat = el("div", `seat ${extraClass || ""}`.trim());
     seat.dataset.color = AVATAR_COLORS[colorIndex % AVATAR_COLORS.length];
     seat.dataset.key = player ? player.id : "";
+    if (Number.isInteger(meta.seatNo)) seat.style.order = String(meta.seatNo);
     const isMe = player && player.id === state.meId;
     const avatar = el("div", "seat-avatar");
     if (Number.isInteger(meta.seatNo)) avatar.appendChild(el("span", "seat-no", String(meta.seatNo + 1)));
@@ -646,7 +659,8 @@
       const base = myTurn ? "輪到你出牌！選一張發亮的牌" : `等待 ${nameOf(state.table.turnPlayerId)} 出牌…`;
       const info = [state.table.direction === 1 ? "順時針" : "逆時針", `顏色：${COLOR_LABELS[state.table.currentColor]}`, `牌堆 ${state.table.drawPileCount} 張`];
       if (state.table.pending) info.push(`累積 +${state.table.pending}`);
-      label.textContent = `${base} ・ ${info.join(" ・ ")}`;
+      const short = `${state.table.direction === 1 ? "↻" : "↺"} ${myTurn ? "輪到你出牌" : `等待 ${nameOf(state.table.turnPlayerId)}`}${state.table.pending ? ` ・ 累積 +${state.table.pending}` : ""}`;
+      label.textContent = compactHandQuery.matches ? short : `${base} ・ ${info.join(" ・ ")}`;
       restartTimer(`${state.table.turnPlayerId}:${state.table.turnStartedAt}`);
     } else {
       label.textContent = "等待結算…";
@@ -664,6 +678,13 @@
     badge.classList.toggle("is-mine", myTurn);    screen.querySelector(`[data-game-action="play"]`).disabled = !(myTurn && selected) || ui.busy;
     screen.querySelector(`[data-game-action="uno"]`).disabled = !isPlaying();
     screen.querySelectorAll("[data-judge-action=\"reject\"], [data-judge-action=\"catch\"]").forEach(node => { node.disabled = !isPlaying(); });
+    const last = isPlaying() && !state.table.dispute ? state.table.lastPlay : null;
+    const lastPlayer = last && last.by !== state.meId ? playerById(last.by) : null;
+    screen.querySelector('[data-judge-action="reject"]').classList.toggle("is-live", Boolean(lastPlayer));
+    screen.querySelector('[data-judge-action="catch"]').classList.toggle("is-live", Boolean(lastPlayer && lastPlayer.handCount === 1));
+    const me = getMe();
+    screen.querySelector('[data-game-action="uno"]').classList.toggle("is-urgent", Boolean(isPlaying() && me && !me.saidUno && state.hand.length <= 2));
+
     const flag = screen.querySelector("[data-myturn-flag]");
     flag.hidden = !(myTurn && !state.table.dispute && !state.room.paused);
     screen.dataset.myturn = myTurn ? "1" : "0";
@@ -738,7 +759,15 @@
     fill.style.animationDuration = `${seconds}s`;
     fill.style.animationDelay = `${-Math.min(elapsed, seconds)}s`;
     window.clearTimeout(restartTimer.warn);
+    (restartTimer.ticks || []).forEach(id => window.clearTimeout(id));
+    restartTimer.ticks = [];
     if (isMyTurn()) {
+      [3, 2, 1].forEach(left => {
+        const at = (seconds - left - elapsed) * 1000;
+        if (at > 0) restartTimer.ticks.push(window.setTimeout(() => {
+          if (state && isMyTurn() && !state.room.paused && ui.timerKey === key) sound.tick();
+        }, at));
+      });
       const warnIn = (seconds - 4 - elapsed) * 1000;
       if (warnIn > 0) {
         restartTimer.warn = window.setTimeout(() => {
@@ -836,6 +865,9 @@
   }
 
   let handDrag = null;   // { id, pid, startX, startY, dx, dy, active, touch, timer, target }
+  function clearSwipe() {
+    screen.querySelectorAll(".hand-card.is-swiping").forEach(node => node.classList.remove("is-swiping"));
+  }
   function paintDrag() {
     if (!handDrag || !handDrag.active) return;
     const button = handButton(handDrag.id);
@@ -890,7 +922,17 @@
       if (!handDrag || event.pointerId !== handDrag.pid) return;
       const dx = event.clientX - handDrag.startX, dy = event.clientY - handDrag.startY;
       if (!handDrag.active) {
-        if (handDrag.touch) { if (Math.hypot(dx, dy) > 10) { window.clearTimeout(handDrag.timer); handDrag = null; } return; }
+        if (handDrag.touch) {
+          if (Math.hypot(dx, dy) <= 10) return;
+          window.clearTimeout(handDrag.timer);
+          const card = state.hand.find(entry => entry.id === handDrag.id);
+          if (-dy > Math.abs(dx) * 1.3 && card && card.playable && isMyTurn()) {
+            const button = handButton(handDrag.id);
+            handDrag.swipe = Math.min(0, dy);
+            if (button) { button.classList.add("is-swiping"); button.style.setProperty("--swipe-y", `${Math.max(-40, dy)}px`); }
+          } else { clearSwipe(); handDrag = null; }
+          return;
+        }
         if (Math.hypot(dx, dy) < MOVE_MIN) return;
         begin();
       }
@@ -901,8 +943,14 @@
       handDrag.target = others.filter(node => { const r = node.getBoundingClientRect(); return r.left + r.width / 2 < event.clientX; }).length;
       paintDrag();
     });
-    hand.addEventListener("pointerup", event => { if (handDrag && event.pointerId === handDrag.pid) endDrag(true); });
-    hand.addEventListener("pointercancel", event => { if (handDrag && event.pointerId === handDrag.pid) endDrag(false); });
+    hand.addEventListener("pointerup", event => {
+      if (!handDrag || event.pointerId !== handDrag.pid) return;
+      const { id, swipe, active } = handDrag;
+      clearSwipe();
+      endDrag(true);
+      if (!active && swipe < -34) { ui.suppressClickAt = Date.now(); sound.swish(); playCard(id); }
+    });
+    hand.addEventListener("pointercancel", event => { if (handDrag && event.pointerId === handDrag.pid) { clearSwipe(); endDrag(false); } });
     // 長按拖曳時不要讓頁面捲動或跳出選單
     hand.addEventListener("touchmove", event => { if (handDrag && handDrag.active) event.preventDefault(); }, { passive: false });
     hand.addEventListener("contextmenu", event => { if (handDrag) event.preventDefault(); });
@@ -917,7 +965,9 @@
     if (!width) return;
     // 手機：固定重疊量，張數多就橫向捲動
     if (compactHandQuery.matches) {
-      cards.forEach((card, index) => { card.style.marginLeft = index === 0 ? "0" : `${-width * 0.36}px`; });
+      const room = screen.querySelector(".room-hand").clientWidth - 32;
+      const step = Math.max(width * 0.52, Math.min(width * 0.74, (room - width) / (cards.length - 1)));
+      cards.forEach((card, index) => { card.style.marginLeft = index === 0 ? "0" : `${step - width}px`; });
       return;
     }
     const available = hand.clientWidth - 24;
@@ -1058,6 +1108,8 @@
       after: async event => {
         pulseClass(discardSlot(), "is-landing");
         playCardSound(event.card.face);
+        fx.cardPlayed(discardSlot(), event.card.face, event.chosenColor);
+        buzz(event.playerId === state.meId ? 18 : 0);
         if (event.playerId !== state.meId) {
           const colorNote = event.chosenColor ? `，指定${COLOR_NAMES[event.chosenColor]}` : "";
           showNotice(`${nameOf(event.playerId)} 出了 ${cardLabel(event.card.face)}${colorNote}`);
@@ -1081,6 +1133,7 @@
         }
         sound.draw();
         const cards = event.cards || [];
+        if (cards.length > 1) { fx.penalty(screen.querySelector(".room-hand"), cards.length); sound.thud(); buzz([60, 40, 90]); }
         await Promise.all(cards.map(async (card, index) => {
           const button = handButton(card.id);
           if (!button) return;
@@ -1123,10 +1176,11 @@
         if (event.connected) sound.success(); else sound.error();
       }
     },
-    [E.UNO_CALLED]: { after: event => showBubble(event.playerId, "UNO!") },
+    [E.UNO_CALLED]: { after: event => { showBubble(event.playerId, "UNO!"); fx.banner(screen, "UNO!", `${displayName(event.playerId)} 剩最後一點牌`, "#e23e57"); } },
     [E.UNO_CAUGHT]: {
       after: event => {
-        sound.error();
+        sound.caught();
+        fx.banner(screen, event.ok ? "抓到了！" : "亂抓！", `${displayName(event.ok ? event.targetId : event.byId)} 罰抽 2 張`, "#f5a623");
         showNotice(event.ok
           ? `${displayName(event.byId)} 抓到 ${displayName(event.targetId)} 沒喊 UNO，罰抽 2 張！`
           : `${displayName(event.targetId)} 有喊 UNO，${displayName(event.byId)} 亂抓，自罰抽 2 張！`);
@@ -1134,7 +1188,8 @@
     },
     [E.REJECTED]: {
       after: event => {
-        sound.error();
+        sound.caught();
+        fx.banner(screen, "駁回！", `${displayName(event.targetId)} 的出牌`, "#e23e57");
         showNotice(`${displayName(event.byId)} 駁回了 ${displayName(event.targetId)} 的出牌`);
       }
     },
@@ -1152,6 +1207,7 @@
         const toName = event.targetId ? displayName(event.targetId) : (item.needsTarget ? "對手" : "所有人");
         showItemTip(nameOf(event.playerId), toName, item, event.playerId === state.meId);
         sound.item();
+        fx.burst(discardSlot(), "#f5a623", 16);
       }
     },
     [E.SEAT_SWAPPED]: {
@@ -1181,6 +1237,8 @@
     const buttons = Array.from(screen.querySelectorAll(".hand-card"));
     const source = drawPileTop();
     screen.querySelector(".room-hand").scrollLeft = 0;
+    sound.shuffle();
+    fx.banner(screen, "發牌！", `第 ${state.room.round} 回合`, "#2b6fd6");
     if (!reduceMotion()) buttons.forEach(button => { button.style.visibility = "hidden"; });
     const seats = getOthers().map(player => seatAvatar(player.id)).filter(Boolean);
     const step = 110;
@@ -1279,6 +1337,21 @@
     }
   }
 
+  // 手機版「選單」開合
+  function setMenu(open) {
+    const tools = screen.querySelector(".table-tools");
+    tools.classList.toggle("is-open", open);
+    tools.querySelector("[data-more]").setAttribute("aria-expanded", String(open));
+  }
+  // 打出指定的手牌（出牌按鈕、再點一次、往上滑 共用）
+  function playCard(cardId) {
+    const card = state.hand.find(entry => entry.id === cardId);
+    if (!card || !card.playable || !isMyTurn() || ui.busy) return;
+    if (card.face.startsWith("wild")) dispatch({ type: UI.CHOOSE_COLOR, cardId: card.id });
+    else if (maxTogether(card) > 1) openCountPicker(card, maxTogether(card));
+    else dispatch({ type: A.PLAY, cardId: card.id });
+  }
+
   // 把畫面上的點擊翻譯成 action
   function handleClick(event) {
     const target = event.target;
@@ -1287,6 +1360,8 @@
     if (handleOverlayClick(event)) return;
     if (!hit("[data-chat-pop], [data-tool=\"chat\"]")) closeChat();
     if (!hit("[data-sort-pop], [data-game-action=\"sort\"]")) closeSortPop();
+    if (hit("[data-more]")) { sound.tap(); setMenu(!screen.querySelector(".table-tools").classList.contains("is-open")); return; }
+    setMenu(false);
     if (hit("[data-sort]")) { sortHand(hit("[data-sort]").dataset.sort); closeSortPop(); return; }
 
     if (hit("[data-room-leave]")) {
@@ -1305,7 +1380,10 @@
       else dispatch({ type: A.READY, ready: !(getMe() && getMe().isReady) });
     } else if (hit(".hand-card")) {
       if (Date.now() - ui.suppressClickAt < 350) return;
-      if (isPlaying()) dispatch({ type: UI.SELECT_CARD, cardId: hit(".hand-card").dataset.cardId });
+      if (!isPlaying()) return;
+      const cardId = hit(".hand-card").dataset.cardId;
+      if (compactHandQuery.matches && ui.selectedId === cardId && isMyTurn()) playCard(cardId);
+      else dispatch({ type: UI.SELECT_CARD, cardId });
     } else if (hit("[data-chat-send]")) {
       submitChat();
     } else if (hit("[data-chat-close]")) {
@@ -1341,11 +1419,7 @@
       if (kind === "sort") {
         toggleSortPop();
       } else if (kind === "play") {
-        const card = state.hand.find(entry => entry.id === ui.selectedId);
-        if (!card) return;
-        if (card.face.startsWith("wild")) dispatch({ type: UI.CHOOSE_COLOR, cardId: card.id });
-        else if (maxTogether(card) > 1) openCountPicker(card, maxTogether(card));
-        else dispatch({ type: A.PLAY, cardId: card.id });
+        playCard(ui.selectedId);
       } else if (kind === "draw") {
         dispatch({ type: A.DRAW });
       } else if (kind === "uno") {
@@ -2241,6 +2315,7 @@
 
     showOverlay(children, { dismissible: false, label: isGame ? "遊戲結算" : "回合結算", className: "is-wide is-results" });
     if (!isGame) sound.roundEnd(); else if (winnerIsMe) sound.win(); else sound.lose();
+    if (winnerIsMe) fx.confetti(isGame ? 110 : 60);
   }
 
   function handleKeydown(event) {
@@ -2299,7 +2374,7 @@
       });
       window.addEventListener("resize", layoutHand);
       if (typeof compactHandQuery.addEventListener === "function") {
-        compactHandQuery.addEventListener("change", () => { if (state && ui) renderHand(); });
+        compactHandQuery.addEventListener("change", () => { if (state && ui) { setMenu(false); renderControls(); renderHand(); } });
       }
       bindHandDrag();
     }
@@ -2327,7 +2402,10 @@
     Object.values(ui.bubbles).forEach(bubble => window.clearTimeout(bubble.timer));
     window.clearTimeout(tipTimer);
     window.clearTimeout(restartTimer.warn);
+    (restartTimer.ticks || []).forEach(id => window.clearTimeout(id));
     window.clearTimeout(announceMyTurn.timer);
+    fx.clear();
+    setMenu(false);
     if (unsubscribe) unsubscribe();
     if (transport) transport.close();
     screen.querySelectorAll(".fly-card").forEach(node => node.remove());

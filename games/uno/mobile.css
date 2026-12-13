@@ -1,0 +1,121 @@
+/* ================================
+   特效（所有裝置）
+   ================================ */
+.fx-ring, .fx-dot, .fx-penalty, .fx-confetti { position: fixed; z-index: 40; pointer-events: none; }
+.fx-ring { width: 80px; height: 80px; border: 5px solid; border-radius: 50%; }
+.fx-dot { width: 9px; height: 9px; border-radius: 50%; }
+.fx-confetti { top: 0; width: 8px; height: 14px; border-radius: 2px; }
+.fx-penalty { font-size: 44px; font-weight: 900; color: #ff6b81; text-shadow: 0 3px 0 #15182b, 0 0 18px rgba(226, 62, 87, .8); }
+.fx-banner { position: fixed; z-index: 29; left: 50%; top: 40%; display: grid; justify-items: center; gap: 6px; pointer-events: none; white-space: nowrap; }
+.fx-banner b { padding: 6px 26px; border-radius: 16px; border: 3px solid var(--cream); color: #fff9eb; font-size: clamp(30px, 9vw, 56px); text-shadow: 0 2px 0 rgba(0, 0, 0, .35); box-shadow: 0 16px 36px rgba(0, 0, 0, .45); }
+.fx-banner small { padding: 3px 12px; border-radius: 999px; background: rgba(21, 24, 43, .92); font-size: 13px; font-weight: 800; }
+
+.room-action.is-uno.is-urgent:not(:disabled) { animation: uno-urgent .7s ease-in-out infinite alternate; }
+@keyframes uno-urgent { to { transform: scale(1.07); box-shadow: 0 0 0 4px var(--cream), 0 0 22px rgba(226, 62, 87, .95); } }
+
+/* 桌面版：選單按鈕不需要，工具維持原本直排 */
+.tool-more { display: contents; }
+.tool-toggle { display: none; }
+
+/* ================================
+   手機版（直式＋橫式）
+   ================================ */
+@media (max-width: 720px), (max-height: 560px) and (orientation: landscape) {
+  .room-screen { touch-action: manipulation; }
+
+  /* 頂部列：單行，只留離開、房名；工具固定在右上 */
+  .room-screen .room-topbar { flex-wrap: nowrap; gap: 8px; min-height: 52px; padding: calc(6px + env(safe-area-inset-top, 0px)) 154px 6px max(8px, env(safe-area-inset-left)); }
+  .room-screen .room-leave { order: 0; min-height: 38px; }
+  .room-screen .room-title { order: 0; flex: 1 1 auto; min-width: 0; }
+  .room-screen .room-title h1 { overflow: hidden; margin: 0; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+  .room-screen .room-meta, .room-screen .room-top-right, .room-screen .room-code { display: none; }
+
+  .room-screen .table-tools { position: fixed; z-index: 8; top: calc(7px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right)); display: flex; flex-direction: row-reverse; gap: 6px; }
+  .room-screen .tool-btn { width: 42px; height: 38px; padding: 0; align-content: center; border-radius: 11px; }
+  .room-screen .table-tools > .tool-btn .tool-label { display: none; }
+  .room-screen .tool-toggle { display: grid; }
+  .room-screen .tool-more { display: none; }
+  .room-screen .table-tools.is-open .tool-more {
+    display: grid; grid-template-columns: repeat(3, 62px); gap: 8px; position: absolute; top: 46px; right: 0; padding: 10px;
+    border-radius: 16px; border: 1px solid rgba(247, 240, 220, .4); background: #1b1f36; box-shadow: 0 18px 40px rgba(0, 0, 0, .5);
+  }
+  .room-screen .tool-more .tool-btn { width: 62px; height: 52px; }
+  .room-screen .tool-more .tool-btn[hidden] { display: none; }
+  .room-screen[data-phase="waiting"] [data-tool="view"] { display: none; }
+  .room-screen .chat-pop { right: 8px; top: 6px; width: min(300px, calc(100% - 16px)); }
+
+  .room-screen .myturn-flag { display: none; }
+  .room-screen .room-notice { top: calc(58px + env(safe-area-inset-top, 0px)); bottom: auto; max-width: calc(100% - 24px); width: max-content; padding: 6px 14px; font-size: 13px; pointer-events: none; }
+  .room-screen .room-table-wrap { padding: 4px 6px; }
+
+  /* 等待室：座位改成 5 欄格狀，下方是邀請與開始按鈕 */
+  .room-screen[data-phase="waiting"] .room-table-wrap { overflow-y: auto; }
+  .room-screen[data-phase="waiting"] .room-table[data-seats] {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-content: center; align-items: start; gap: 14px 4px;
+    width: 100%; height: auto; min-height: 100%; max-height: none; margin: auto;
+  }
+  .room-screen[data-phase="waiting"] .table-felt, .room-screen[data-phase="waiting"] .pile-row, .room-screen[data-phase="waiting"] .table-status { display: none; }
+  .room-screen[data-phase="waiting"] .room-table[data-seats] .seat { position: relative; left: auto !important; top: auto !important; transform: none; width: auto; min-width: 0; }
+  .room-screen[data-phase="waiting"] .seat-name { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .room-screen[data-phase="waiting"] .seat.is-empty .seat-name { display: none; }
+  .room-screen[data-phase="waiting"] .room-table[data-seats] .table-center { position: static; transform: none; grid-column: 1 / -1; order: 20; margin-top: 8px; }
+  .room-screen .invite-card { width: 100%; }
+  .room-screen .invite-row { max-width: 100%; }
+  .room-screen .invite-card .room-action.is-start { min-width: 0; width: 100%; }
+
+  /* 對局中 */
+  .room-screen[data-phase="playing"] { --hand-card-w: 76px; --pile-w: 70px; }
+  .room-screen[data-phase="playing"] .room-table { min-height: 0; }
+  .room-screen[data-phase="playing"] .seat.seat-me-slot { display: none; }
+  .room-screen[data-phase="playing"] .pile > span.color-chip { display: inline-flex; position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); }
+  .room-screen[data-phase="playing"] .color-chip i { width: 12px; height: 12px; }
+  .room-screen[data-phase="playing"] .pile-badge { bottom: -30px; }
+  .room-screen[data-phase="playing"] .dir-orbit { width: min(52%, 230px); opacity: .5; }
+  .room-screen[data-phase="playing"] .room-hand { height: calc(var(--hand-card-w) * 1.49 + 40px); }
+  .room-screen[data-phase="playing"] .hand-fan { padding-top: 36px; }
+  .room-screen .hand-card { touch-action: pan-x; }
+  .room-screen .hand-card.is-selected { --sel: -24px; }
+  .room-screen .hand-card.is-swiping { z-index: 5; transition: none; transform: translateY(var(--swipe-y, 0)) scale(1.06); }
+
+  /* 操作列：一排三顆大按鈕；駁回／抓 UNO 只在用得到時浮出 */
+  .room-screen .room-actions { position: relative; padding: 6px max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left)); }
+  .room-screen .game-actions { gap: 6px; }
+  .room-screen .turn-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .room-screen .timer-track { height: 6px; }
+  .room-screen .turn-timer { width: 100%; }
+  .room-screen .game-buttons .room-action { min-height: 48px; font-size: 16px; }
+  .room-screen .game-buttons .is-play { flex: 1.8; }
+  .room-screen .judge-row { position: absolute; z-index: 6; left: 0; right: 0; width: auto; bottom: calc(100% + var(--hand-card-w) * 1.49 + 44px); pointer-events: none; }
+  .room-screen .room-action.is-judge { display: none; flex: 0 0 auto; min-height: 40px; padding: 0 18px; border-radius: 999px; box-shadow: 0 8px 20px rgba(0, 0, 0, .4); pointer-events: auto; }
+  .room-screen .room-action.is-judge.is-live:not(:disabled) { display: inline-block; }
+
+  /* 彈窗改成底部抽屜，單手好按 */
+  .room-screen .ov-backdrop { place-items: end center; padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .room-screen .ov-card { max-height: calc(100dvh - 24px); overflow-y: auto; }
+}
+
+/* 手機橫式：高度很矮，全部壓扁 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .room-screen .room-topbar { min-height: 44px; padding-top: calc(3px + env(safe-area-inset-top, 0px)); padding-bottom: 3px; }
+  .room-screen .table-tools { top: calc(3px + env(safe-area-inset-top, 0px)); }
+  .room-screen[data-phase="playing"] { --seat-size: 30px; --hand-card-w: 56px; --pile-w: 44px; }
+  .room-screen[data-phase="playing"] .room-hand { height: calc(var(--hand-card-w) * 1.49 + 20px); }
+  .room-screen[data-phase="playing"] .hand-fan { padding-top: 18px; }
+  .room-screen .hand-card.is-selected { --sel: -14px; }
+  .room-screen[data-phase="playing"] .table-center { top: 50%; }
+  .room-screen[data-phase="playing"] .pile-badge { display: none; }
+  .room-screen[data-phase="playing"] .pile > span.color-chip { top: 50%; left: calc(100% + 10px); transform: translateY(-50%); }
+  .room-screen[data-phase="playing"] .discard-slot { border-width: 3px; }
+  .room-screen[data-phase="playing"] .dir-orbit { display: none; }
+  .room-screen .room-actions { padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px)); }
+  .room-screen .game-actions { grid-template-columns: minmax(0, 1fr) auto; }
+  .room-screen .game-buttons .room-action { min-width: 76px; min-height: 38px; font-size: 14px; }
+  .room-screen .judge-row { grid-column: auto; bottom: calc(100% + var(--hand-card-w) * 1.49 + 24px); justify-content: flex-start; padding-left: 12px; }
+  .room-screen[data-phase="waiting"] .room-table[data-seats] { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(260px, 1.8fr); }
+  .room-screen[data-phase="waiting"] .room-table[data-seats] .table-center { grid-column: 6; grid-row: 1 / span 2; order: 0; align-self: center; margin: 0; }
+  .room-screen .invite-code { font-size: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-action.is-uno.is-urgent:not(:disabled) { animation: none; box-shadow: 0 0 0 4px var(--cream); }
+}
