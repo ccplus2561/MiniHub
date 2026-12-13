@@ -170,15 +170,18 @@
 /* 左側：駁回出牌／抓 UNO（桌機常駐、沒得用時變淡；手機只在能用時浮出） */
 .room-screen:not([data-phase="waiting"]) .judge-row {
   position: absolute; left: max(12px, env(safe-area-inset-left)); right: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  width: auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 8px; pointer-events: none;
+  width: max-content; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 8px; pointer-events: none;
 }
 .room-screen:not([data-phase="waiting"]) .room-action.is-judge {
   pointer-events: auto; min-height: 38px; max-width: none; padding: 0 12px; font-size: 13px; box-shadow: 0 6px 16px rgba(0, 0, 0, .45);
-  background-color: rgba(21, 24, 43, .92);
+  background-color: rgba(21, 24, 43, .92); color: var(--cream);
+  flex: 0 0 auto; white-space: nowrap; word-break: keep-all; writing-mode: horizontal-tb;
 }
-.room-screen:not([data-phase="waiting"]) .room-action.is-judge:not(.is-live) { opacity: .5; }
+/* 還不能用：維持暗底＋米白字（原本沿用「抓 UNO」的深褐字，疊在深色底上看不見，像是壞掉） */
+.room-screen:not([data-phase="waiting"]) .room-action.is-judge:not(.is-live) { opacity: .7; color: var(--cream); }
 .room-screen:not([data-phase="waiting"]) .room-action.is-judge.is-reject.is-live:not(:disabled) { background-color: rgba(226, 62, 87, .95); }
-.room-screen:not([data-phase="waiting"]) .room-action.is-judge.is-catch.is-live:not(:disabled) { background-color: var(--yellow); }
+.room-screen:not([data-phase="waiting"]) .room-action.is-judge.is-catch.is-live:not(:disabled) { background-color: var(--yellow); color: #2b1d05; }
+.room-screen:not([data-phase="waiting"]) .room-action.is-judge.is-live:not(:disabled) { opacity: 1; }
 
 /* 整理選單：跟著按鈕出現在右側 */
 .room-screen .sort-pop, body.is-in-room .sort-pop { left: auto; right: calc(108px + env(safe-area-inset-right, 0px)); transform: none; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }

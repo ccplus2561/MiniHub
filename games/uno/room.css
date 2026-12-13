@@ -899,7 +899,7 @@ body.is-in-room .ambient { display: none; }
 
 /* 駁回 / 抓 UNO 常駐按鈕 */
 .judge-row { display: flex; justify-content: center; gap: 10px; width: 100%; grid-column: 1 / -1; }
-.room-action.is-judge { min-height: 36px; min-width: 0; flex: 1; max-width: 200px; font-size: 13px; padding: 0 8px; }
+.room-action.is-judge { min-height: 36px; min-width: 0; flex: 1; max-width: 200px; font-size: 13px; padding: 0 8px; white-space: nowrap; }
 .room-action.is-judge.is-reject:not(:disabled) { background: rgba(226, 62, 87, .85); border-color: transparent; }
 .room-action.is-judge.is-catch:not(:disabled) { background: var(--yellow); border-color: transparent; color: #2b1d05; }
 
