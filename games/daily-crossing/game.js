@@ -733,6 +733,16 @@
   }
 
   // 在 MiniHub 內：音效／音樂完全由大廳「設定 > 音效」控制；獨立開啟時才用本頁開關。
+  // 底部快捷鍵列：依大廳「允許鍵盤」設定顯示／隱藏（獨立開啟時一律顯示）
+  function renderKbdBar() {
+    const bar = $("kbd-bar");
+    if (!bar) return;
+    let on = true;
+    try { on = !MH || MH.kbdOn(); } catch { on = true; }
+    bar.hidden = !on;
+    document.body.style.paddingBottom = on ? bar.offsetHeight + "px" : "";
+  }
+
   function sfxAllowed() {
     return hub.enabled
       ? !hub.preferences.mute && hub.preferences.sfx
@@ -740,6 +750,7 @@
   }
 
   function applyAudioPreferences() {
+    renderKbdBar();
     const enabled = sfxAllowed();
     sound.setEnabled(enabled);
     renderAudioControls(enabled);
@@ -750,6 +761,7 @@
     const api = window.MiniHub;
     if (!api) {
       renderAudioControls();
+      renderKbdBar();
       renderRanking();
       return;
     }
@@ -791,6 +803,8 @@
       api.onRestart(handleHubRestart);
     }
 
+    renderKbdBar();
+    window.addEventListener("resize", renderKbdBar);
     syncCloud();
     if (cloud && typeof api.onChange === "function") {
       api.onChange(syncCloud);

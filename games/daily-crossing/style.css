@@ -1220,3 +1220,16 @@ body.is-playing .topbar .session-score strong { font-size: 24px; }
 .dock-option.is-locked { opacity: .85; }
 .dock-option.is-locked span[aria-hidden] { filter: grayscale(1); }
 .dock-lock { display: block; margin-top: 2px; font-style: normal; font-size: 10px; font-weight: 800; color: #8a5d00; }
+
+/* ===== 兌換確認視窗（放大文字） ===== */
+#buy-overlay .pause-dialog { width: min(100%, 460px); padding: 38px 34px 32px; }
+#buy-overlay .pause-icon { width: 76px; height: 76px; margin-bottom: 18px; border-radius: 24px; font-size: 38px; }
+#buy-overlay h2 { margin: 6px 0 12px; font-size: 32px; }
+#buy-overlay p { font-size: 19px; line-height: 1.75; color: #3d4a41; }
+#buy-overlay .pause-actions { margin-top: 28px; gap: 12px; }
+#buy-overlay .button { min-height: 58px; border-radius: 16px; font-size: 20px; }
+
+/* ===== 底部快捷鍵列（在 MiniHub 允許鍵盤時顯示） ===== */
+#kbd-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 28px; padding: 10px 28px; color: #a3adbd; font-size: 16px; background: linear-gradient(0deg, rgba(11,17,24,.92), rgba(11,17,24,.5)); border-top: 1px solid #263447; pointer-events: none; }
+#kbd-bar kbd { display: inline-block; min-width: 28px; margin-right: 4px; padding: 1px 9px; text-align: center; border-radius: 8px; font: 700 14px/22px system-ui, sans-serif; color: #0e141b; background: #a3adbd; }
+@media (max-width: 760px), (pointer: coarse) { #kbd-bar { display: none !important; } }
