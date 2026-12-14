@@ -601,6 +601,23 @@
     }
   }
 
+  // 兌換後確保雲端真的存到：M 點已扣，若雲端存檔失敗就重試（讀回確認），仍失敗才提醒玩家別離開
+  async function persistPurchase(key, id) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        saveState();
+        if (!cloudReady()) return;
+        await cloud.flush();
+        const result = await cloud.load();
+        if (result && result.ok && result.data && Array.isArray(result.data[key]) && result.data[key].includes(id)) return;
+      } catch {
+        // 失敗就重試
+      }
+      await new Promise(resolve => window.setTimeout(resolve, 800 * (attempt + 1)));
+    }
+    showToast("已扣除 M 點，但雲端存檔暫時失敗；請保持連線，稍後會自動重試。");
+  }
+
   // 登出或換帳號時，清掉上一個帳號的兌換紀錄
   function resetPurchases() {
     const free = createDefaultState();
@@ -1109,7 +1126,7 @@
       }
       state.unlockedModes.push(modeId);
       state.selectedMode = modeId;
-      saveState(true);
+      persistPurchase("unlockedModes", modeId);
     }
     state.selectedMode = modeId;
     saveState();
@@ -1132,7 +1149,7 @@
       }
       state.unlockedThemes.push(themeId);
       state.selectedTheme = themeId;
-      saveState(true);
+      persistPurchase("unlockedThemes", themeId);
     }
     state.selectedTheme = themeId;
     saveState();
@@ -1187,7 +1204,7 @@
       return false;
     }
     state.unlockedCharacters.push(character.id);
-    saveState(true);
+    persistPurchase("unlockedCharacters", character.id);
     return true;
   }
 
