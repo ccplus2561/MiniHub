@@ -168,13 +168,27 @@
 
   // 房間邀請（平台帶入 ?join=房號，已登入）：直接走一般「加入房間」流程——
   // 先出現房間資訊＋「我是玩家／觀摩」確認框，有密碼的房間再輸入密碼，確認後才真的加入
+  // 邀請不再「用一次就丟」：登入資料、雲端連線、暫停、忙碌中都會等到就緒再重試（最多 30 秒），直到確認框真的跳出來
+  let inviteRunning = false;
   async function runInvite() {
-    if (!state.inviteCode) return;
+    if (!state.inviteCode || inviteRunning) return;
+    inviteRunning = true;
     const code = state.inviteCode;
-    state.inviteCode = "";
+    const deadline = Date.now() + 30000;
+    let outcome = "retry";
     try {
-      await joinRoom(code);
+      while (outcome === "retry" && Date.now() < deadline && !state.inRoom) {
+        if (myUid() && NET && NET.available() && !state.isPaused && !state.busy) {
+          outcome = await joinRoom(code, undefined, undefined, true);
+        }
+        if (outcome === "retry") await new Promise(resolve => setTimeout(resolve, 500));
+      }
+      if (outcome === "retry" && !state.inRoom) {
+        showToast(NET && NET.available() && myUid() ? NET_ERRORS.network : "無法自動加入房間，請在大廳輸入房間代碼加入。", "error");
+      }
     } finally {
+      state.inviteCode = "";
+      inviteRunning = false;
       setTimeout(() => { state.inviteHold = false; }, 1500);   // 稍等一下，避免同時間的「回到房間？」搶先跳出
     }
   }
@@ -597,9 +611,10 @@
     return state.rooms.find(room => room.code === code) || null;
   }
 
-  async function joinRoom(code, enteredPassword, role) {
+  // 回傳 "retry"＝來自邀請且暫時連不上（呼叫端稍後再試）；其餘一律結束
+  async function joinRoom(code, enteredPassword, role, fromInvite = false) {
     if (state.isPaused || state.busy) {
-      return;
+      return fromInvite ? "retry" : undefined;
     }
 
     const normalizedCode = String(code || "").trim().toUpperCase();
@@ -611,6 +626,10 @@
     }
 
     if (!NET || !NET.available()) {
+      if (fromInvite) {
+        return "retry";
+      }
+
       showToast("多人UNO需要從 MiniHub 首頁登入後進入才能連線。", "error");
       sound.error();
       return;
@@ -622,6 +641,10 @@
       const found = await NET.getRoom(normalizedCode);
 
       if (!found.ok) {
+        if (fromInvite && found.error === "network") {
+          return "retry";   // 邀請：雲端還沒連上，稍後自動再試
+        }
+
         showToast(netError(found), "error");
         sound.error();
         return;
@@ -1157,6 +1180,7 @@
     renderRooms();
     syncAudioPreferences();
     syncSession();
+    runInvite();   // 不依賴登入事件：自己等到登入 / 連線就緒後再彈出加入視窗
   }
 
   initialize();
