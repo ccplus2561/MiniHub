@@ -79,7 +79,8 @@ window.GAMES = [
     colors: ["#3c8f4a", "#14301f"], path: "games/daily-crossing/index.html",
     desc: "躲開車流、穿越河流，看你能前進幾步！\n規則：每往前一步累積步數；被車撞到、落水或停太久被畫面追上即結束。可選主題、天氣與角色。\n操作：點擊畫面或按空白鍵前進，← → 或左右滑動橫移。",
     how: "", featured: false, board: { order: "desc", unit: "步", max: 100000 },
-    tags: { single: true, multi: false, desktop: true, kbd: true, mobileP: true, touch: true, score: true, cloud: true }
+    tags: { single: true, multi: false, desktop: true, kbd: true, mobileP: true, touch: true, score: true, cloud: true },
+    tagShow: { cloud: false },   // 只改「雲端存檔」標籤的顯示（✘：中途退出無法續玩）；cloud 仍需為 true，已兌換的角色／主題才會存進帳號
   },
   {
     id: "bingo", title: "賓果抽獎盤", category: "桌遊", emoji: "🧧", icon: "icons/bingo.svg",

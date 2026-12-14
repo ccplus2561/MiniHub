@@ -149,7 +149,7 @@
   }
   $("#tagsToggle").addEventListener("click", () => setTagsOpen(!$("#gameTags").classList.contains("open")));
   function paintTags(g) {
-    const t = Object.assign({}, TAG_DEFAULT, g.tags || {});
+    const t = Object.assign({}, TAG_DEFAULT, g.tags || {}, g.tagShow || {});   // tagShow：只覆蓋顯示，不影響功能
     $("#gameTags").innerHTML = TAGS.map(([k, n]) =>
       `<span class="${t[k] === true ? "yes" : t[k] === false ? "no" : "na"}"><i>${t[k] === true ? "✔" : t[k] === false ? "✘" : "─"}</i>${n}</span>`).join("");
   }
