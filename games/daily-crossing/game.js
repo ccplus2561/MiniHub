@@ -754,11 +754,8 @@
     }
 
     if (typeof api.onPause === "function") {
-      api.onPause(pause);
-    } else {
-      window.MiniHubPause = pause;
+      api.onPause(pause);   // 大廳要求暫停時呼叫
     }
-    window.MiniHubPause = pause; // 相容既有 MiniHub 大廳的暫停呼叫點。
 
     if (typeof api.onChange === "function") {
       hub.unsubscribe = api.onChange(() => {
@@ -817,8 +814,6 @@
     sound.pause();
     syncMusic();
   }
-
-  window.MiniHubPause = pause;
 
   // HUD
   function showToast(message) {
