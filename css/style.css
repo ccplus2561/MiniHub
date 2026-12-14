@@ -2115,14 +2115,15 @@ body[data-ci="guest"] .ci-bonus { opacity: .75; }
 
 /* ---------- 首頁：下載 App 按鈕與視窗（Windows / Android） ---------- */
 /* 次要入口：兩顆主按鈕下方的文字連結，避免首頁一排塞四顆按鈕 */
-.hw-links { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.hw-dl, .hw-join { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--text-2); cursor: pointer; transition: color .2s, background .2s; }
+.hw-links { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 10px; }
+.hw-dl, .hw-join { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border: 1.5px solid rgba(255, 255, 255, .32); border-radius: 10px; background: rgba(255, 255, 255, .1); box-shadow: 0 3px 10px rgba(0, 0, 0, .3); backdrop-filter: blur(6px); font: inherit; font-size: 15px; font-weight: 600; color: var(--text-2); cursor: pointer; transition: transform .2s var(--ease), color .2s, background .2s, border-color .2s; }
 .hw-dl-ico { display: grid; place-items: center; }
 .hw-dl svg, .hw-join svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.hw-dl:hover, .hw-dl:focus-visible, .hw-join:hover, .hw-join:focus-visible { color: #fff; background: rgba(255, 255, 255, .1); outline: 0; }
+.hw-dl:hover, .hw-dl:focus-visible, .hw-join:hover, .hw-join:focus-visible { color: #fff; background: rgba(26, 159, 255, .26); border-color: rgba(102, 192, 244, .85); transform: translateY(-2px); outline: 0; }
+.hw-dl:active, .hw-join:active { transform: scale(.97); }
 .hw-dl[hidden] { display: none; }
 body.m .hw-links { justify-content: center; }
-body.m .hw-dl, body.m .hw-join { height: 44px; margin-left: 0; }
+body.m .hw-dl, body.m .hw-join { flex: 1 1 0; justify-content: center; height: 44px; padding: 0 8px; white-space: nowrap; }
 
 #downloadModal .fx-box { width: min(540px, 100%); max-height: min(720px, calc(100dvh - 32px)); }
 .dl-box { width: min(540px, 100%); background: linear-gradient(180deg, #243247 0%, #19263a 55%, #131e2c 100%); }
