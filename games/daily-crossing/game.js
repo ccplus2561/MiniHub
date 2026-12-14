@@ -854,6 +854,43 @@
     return false;
   }
 
+  // M 點兌換確認視窗：回傳 Promise<boolean>（確認 = true，取消／按空白處／Esc = false）
+  function confirmPurchase(name, price) {
+    return new Promise(resolve => {
+      const overlay = $("buy-overlay");
+      const ok = $("buy-ok");
+      const cancel = $("buy-cancel");
+      $("buy-desc").textContent = `要用 ${price} M 點兌換「${name}」嗎？目前餘額 ${formatPoints(wallet.balance())} M 點，兌換後剩 ${formatPoints(wallet.balance() - price)} M 點。`;
+      const done = result => {
+        overlay.hidden = true;
+        ok.removeEventListener("click", onOk);
+        cancel.removeEventListener("click", onCancel);
+        overlay.removeEventListener("click", onBackdrop);
+        document.removeEventListener("keydown", onKey, true);
+        resolve(result);
+      };
+      const onOk = () => done(true);
+      const onCancel = () => { sound.click(); done(false); };
+      const onBackdrop = e => { if (e.target === overlay) onCancel(); };
+      const onKey = e => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } };
+      ok.addEventListener("click", onOk);
+      cancel.addEventListener("click", onCancel);
+      overlay.addEventListener("click", onBackdrop);
+      document.addEventListener("keydown", onKey, true);
+      overlay.hidden = false;
+      cancel.focus();
+    });
+  }
+
+  // 兌換結果改用 MiniHub 通知；獨立開啟（沒有通知元件）時退回原本的提示條
+  function hubNotice(message, type = "info") {
+    if (typeof window.MiniHubNotice === "function") {
+      window.MiniHubNotice(message, { type });
+    } else {
+      showToast(message, 3200);
+    }
+  }
+
   function showToast(message, duration = 2400) {
     elements.toast.textContent = message;
     elements.toast.classList.add("is-visible");
@@ -1191,35 +1228,35 @@
     if (purchasing) return false;
     sound.click();
     if (!myUid()) {
-      showToast("登入 MiniHub 後，才能用 M 點兌換。");
+      hubNotice("登入 MiniHub 後，才能用 M 點兌換。");
       return false;
     }
     if (!cloudReady()) {
-      showToast("雲端存檔還在讀取，請稍後再試。");
+      hubNotice("雲端存檔還在讀取，請稍後再試。");
       return false;
     }
     if (wallet.balance() + 1e-9 < price) {
-      showToast(`M 點不足：兌換「${name}」需要 ${price} M 點，目前只有 ${formatPoints(wallet.balance())} M 點。`);
-      return false;
-    }
-    if (!confirmTwice("buy:" + name, `要用 ${price} M 點兌換「${name}」嗎？再點一次確認（餘額 ${formatPoints(wallet.balance())} M 點）`)) {
+      hubNotice(`M 點不足：兌換「${name}」需要 ${price} M 點，目前只有 ${formatPoints(wallet.balance())} M 點。`);
       return false;
     }
     purchasing = true;
     try {
+      if (!(await confirmPurchase(name, price))) {
+        return false;
+      }
       const result = await wallet.spend(price);
       if (!result || !result.ok) {
         const code = result && result.code;
-        showToast(code === "not-enough-m" ? "M 點不足，無法兌換。"
+        hubNotice(code === "not-enough-m" ? "M 點不足，無法兌換。"
           : code === "not-signed-in" ? "登入 MiniHub 後，才能用 M 點兌換。"
-          : "兌換失敗，請稍後再試。");
+          : "兌換失敗，請稍後再試。", "error");
         return false;
       }
     } finally {
       purchasing = false;
     }
     renderHUD();
-    showToast(`已兌換「${name}」！剩餘 ${formatPoints(wallet.balance())} M 點。`);
+    hubNotice(`已兌換「${name}」！剩餘 ${formatPoints(wallet.balance())} M 點。`, "success");
     return true;
   }
 

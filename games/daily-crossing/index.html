@@ -200,6 +200,18 @@
     </main>
   </div>
 
+  <div class="overlay" id="buy-overlay" hidden>
+    <section class="panel pause-dialog" role="alertdialog" aria-modal="true" aria-labelledby="buy-title" aria-describedby="buy-desc">
+      <div class="pause-icon" aria-hidden="true">🪙</div>
+      <h2 id="buy-title">確認兌換</h2>
+      <p id="buy-desc"></p>
+      <div class="pause-actions">
+        <button class="button button-primary" id="buy-ok" type="button">確認兌換</button>
+        <button class="button button-soft" id="buy-cancel" type="button">取消</button>
+      </div>
+    </section>
+  </div>
+
   <div class="overlay" id="pause-overlay" hidden>
     <section class="pause-dialog panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
       <span class="pause-icon" aria-hidden="true">Ⅱ</span><span class="section-kicker">PAUSED</span><h2 id="pause-title">稍作休息</h2><p>挑戰已暫停，你可以繼續前進或返回大廳。</p><div class="pause-actions"><button class="button button-primary" type="button" data-action="resume-session">繼續</button><button class="button button-outline" type="button" data-action="exit-session">離開挑戰</button></div>
