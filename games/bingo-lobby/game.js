@@ -40,6 +40,8 @@
   const roomEmpty = $("roomEmpty");
   const roomPw = $("roomPw");
   const pwModal = $("pwModal"), enterPw = $("enterPw"), enterErr = $("enterErr");
+  const invModal = $("invModal");
+  let invRoom = null;   // 邀請的房間資料
 
   // ===== 狀態 =====
   const state = {
@@ -84,7 +86,8 @@
 
   function goBack() {
     if (state.navigating) return;
-    if (!pwModal.hidden) closePw();
+    if (!invModal.hidden) closeInvite();
+    else if (!pwModal.hidden) closePw();
     else if (state.screen === "rooms" || state.screen === "host") showScreen("identity");
   }
 
@@ -323,6 +326,47 @@
     go(state.role === "spectator" ? "spectator" : "player", id);
   }
 
+  // ===== 房間邀請（QR / 連結）：?join=房號 =====
+  // 平台掃描後會先要求登入，再開啟本頁並帶 ?join=房號；這裡查出房間，讓玩家選「玩家 / 旁觀」（有密碼的照樣要輸入密碼）
+  function takeInviteId() {
+    try {
+      const q = new URLSearchParams(window.location.search), id = Room.normalize(q.get("join"));
+      if (q.has("join")) history.replaceState(null, "", window.location.pathname);
+      return Room.isValid(id) ? id : "";
+    } catch (e) { return ""; }
+  }
+
+  async function runInvite(id) {
+    for (let i = 0; i < 50 && !(window.MiniHub && MiniHub.player().loggedIn); i++) await new Promise(res => setTimeout(res, 200));   // 等登入還原
+    await Room.cloudReady(6000);
+    let r = null;
+    try { r = await Room.directory.get(id); } catch (e) { /* 當作找不到 */ }
+    if (!r) { toast(`找不到房間 ${id}，可能已被刪除或房號有誤。`); return; }
+    invRoom = r;
+    const mineRoom = r.hostUid === Room.ownerId();
+    $("invRoom").textContent = (r.name ? r.name + " · " : "") + "房號 " + r.id;
+    $("invLock").hidden = !r.roomPw || mineRoom;
+    $("invHost").hidden = !mineRoom || Room.isPhone();
+    invModal.hidden = false;
+    sound.enter();
+    $("invPlay").focus();
+  }
+
+  function closeInvite() {
+    invModal.hidden = true;
+    invRoom = null;
+  }
+
+  function inviteGo(role) {
+    const r = invRoom;
+    if (!r || state.navigating) return;
+    closeInvite();
+    state.role = role;
+    if (role === "host") { Room.saveMyRoom(r.id); go("host", r.id); return; }
+    if (r.roomPw && r.hostUid !== Room.ownerId()) { openPw(r); return; }
+    go(role, r.id);
+  }
+
   // 刪除房間時一併清除雲端抽號存檔（主持端存檔路徑與房間無關，只跟帳號有關）
   function clearHostSave() {
     try {
@@ -367,7 +411,7 @@
     if (!MiniHub.kbdOn()) return;
     if (window.BingoGate && BingoGate.blocked()) return;   // 未登入：鍵盤不作用
     if (e.key === "Escape") { goBack(); return; }
-    if (!pwModal.hidden) return;
+    if (!invModal.hidden || !pwModal.hidden) return;
     if (state.screen === "identity" && HOTKEYS[e.key]) {
       e.preventDefault();
       chooseRole(HOTKEYS[e.key]);
@@ -415,6 +459,10 @@
     $("pwOk").addEventListener("click", submitPw);
     $("pwCancel").addEventListener("click", closePw);
     enterPw.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitPw(); } });
+    $("invPlay").addEventListener("click", () => inviteGo("player"));
+    $("invSpec").addEventListener("click", () => inviteGo("spectator"));
+    $("invHost").addEventListener("click", () => inviteGo("host"));
+    $("invCancel").addEventListener("click", closeInvite);
     backBtn.addEventListener("click", goBack);
     document.addEventListener("keydown", onKeyDown);
     window.addEventListener("pageshow", cancelNavigation); // 從上一頁返回時還原
@@ -429,6 +477,8 @@
     MiniHub.onPause(pause);
     bindInput();
     showScreen("identity");
+    const inviteId = takeInviteId();
+    if (inviteId) runInvite(inviteId);
   }
 
   init();

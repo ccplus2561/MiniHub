@@ -110,6 +110,12 @@
   // 雲端呼叫逾時保護：連線卡住時不讓畫面一直沒反應
   const CLOUD_TIMEOUT_MS = 8000;
   const timeout = p => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), CLOUD_TIMEOUT_MS))]);
+  // 等雲端連線就緒（掃 QR 邀請剛開啟頁面時，Firebase 可能還沒還原登入）；逾時回傳 false
+  async function cloudReady(ms) {
+    const t = Date.now();
+    while (!cloud() && Date.now() - t < (ms || 6000)) await new Promise(res => setTimeout(res, 200));
+    return !!cloud();
+  }
   // 房主身份：登入用帳號 uid，訪客用分頁 UID
   function ownerId() { const c = cloud(); return c ? c.uid() : getUid(); }
   const local = {
@@ -212,6 +218,6 @@
 
   window.BingoRoom = {
     ID_LEN, PW_LEN, NAME_MAX, normalizeName, MSG, normalize, normalizePw, pwOk, verify, ownerId, isValid, newRoomId, getUid,
-    loadMyRoom, saveMyRoom, isPhone, directory, buildUrl, readParams, connect,
+    loadMyRoom, saveMyRoom, isPhone, cloudReady, directory, buildUrl, readParams, connect,
   };
 })();

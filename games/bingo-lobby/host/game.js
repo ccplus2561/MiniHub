@@ -2308,6 +2308,7 @@ function openMoreMenu() {
 
   const content = el('div', { class: 'more-list' },
     item('🏠', '回大廳', () => { window.location.href = '../index.html'; }),
+    item('📲', 'QR 邀請', () => openInviteQr(), { hidden: !loadRoomInfo() || !window.MiniHubInvite }),
     item('❓', '規則', () => $('rules-btn').click()),
     item('🔍', '驗卡', () => openCheckModal()),
     toggleItem('sound-btn', '音效'),
@@ -2317,6 +2318,13 @@ function openMoreMenu() {
   modal = showModal({ title: '更多', content, actions: [{ text: '關閉', kind: 'secondary' }] });
 }
 
+/** QR 邀請視窗（js/invite.js）：QR 只含「遊戲 + 房號」（不含密碼）；掃描後先登入平台，再在大廳確認要當玩家或旁觀 */
+function openInviteQr() {
+  const info = loadRoomInfo();
+  if (!info || !window.MiniHubInvite) return;
+  info.promise.then((r) => MiniHubInvite.open({ game: 'bingo-lobby', room: info.id, name: r.name, locked: r.locked }));
+}
+
 /** 房間資訊（房號＋名稱）：房號來自網址 ?room=，名稱向房間目錄查詢；點一下複製房號 */
 let roomInfoPromise = null;
 function loadRoomInfo() {
@@ -2324,7 +2332,7 @@ function loadRoomInfo() {
   if (!R) return null;
   const id = R.readParams().room;
   if (!id) return null;
-  if (!roomInfoPromise) roomInfoPromise = R.directory.get(id).then((r) => ({ id, name: r && r.name ? r.name : '' }), () => ({ id, name: '' }));
+  if (!roomInfoPromise) roomInfoPromise = R.directory.get(id).then((r) => ({ id, name: r && r.name ? r.name : '', locked: !!(r && r.roomPw) }), () => ({ id, name: '', locked: false }));
   return { id, promise: roomInfoPromise };
 }
 
