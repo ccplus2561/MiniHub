@@ -868,6 +868,35 @@
   const PNAME = { google: "Google", github: "GitHub" };
   $("#perkOpen").addEventListener("click", () => { sfx("confirm"); openModal("perkModal"); });
 
+  /* ---------- QR Code 分享：隨選載入 qrcode.js / invite.js（首頁下載視窗、遊戲頂端列共用） ---------- */
+  const SITE = "https://ccplus2561.github.io/MiniHub/";
+  function loadJs(u) {
+    return new Promise((ok, no) => {
+      const el = document.createElement("script"); el.src = u + "?v=" + (window.MH_VER || "1");
+      el.onload = ok; el.onerror = () => { el.remove(); no(); }; document.body.appendChild(el);
+    });
+  }
+  let qrLib = null;
+  function ensureQr() {
+    if (window.MiniHubInvite && typeof qrcode === "function") return Promise.resolve();
+    if (!qrLib) qrLib = loadJs("js/qrcode.js").then(() => loadJs("js/invite.js")).catch(e => { qrLib = null; throw e; });
+    return qrLib;
+  }
+  function shareQr(opt) {
+    return ensureQr().then(() => MiniHubInvite.share(opt)).catch(() => toast("QR Code 載入失敗，請檢查網路後再試。"));
+  }
+  // 遊戲頂端列「分享」：QR 內容 = 平台網址 #play=遊戲（掃描後直接開遊戲；不是多人房間的遊戲不強迫登入）
+  $("#shareBtn").addEventListener("click", () => {
+    if (!current) return;
+    const g = current, open = () => shareQr({
+      title: "分享「" + g.title + "」", url: SITE + "#play=" + encodeURIComponent(g.id), name: g.title,
+      sub: g.needLogin ? "此遊戲需登入後才能遊玩" : "掃描後可直接開玩，不需登入",
+      tip: "朋友用手機相機或 LINE 掃描就能直接打開這款遊戲。點 QR Code 可放大，方便對準掃描。"
+    });
+    sfx("confirm");
+    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}).then(() => setTimeout(open, 120)); } else open();
+  });
+
   /* ---------- 下載 App（Windows / Android）：版本與連結讀主網站 /updates/minihub/{platform}.json ---------- */
   (function () {
     const btn = $("#dlOpen"), modal = $("#downloadModal");
@@ -877,6 +906,7 @@
     const inApp = (window.MiniHubEnv && MiniHubEnv.isApp) || /; wv\)|Electron\//i.test(ua) || !!window.MiniHubApp ||
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
     if (inApp) { btn.hidden = true; return; }   // App 內沒有下載入口（「貼上邀請連結」另外處理，App 內也保留）
+    const qrBtn = $("#dlQr");
     const SRC = "https://ccplus2561.github.io/updates/minihub/";
     const PLAT = { windows: "Windows", android: "Android" };
     const mine = /Android/i.test(ua) ? "android" : (/Windows/i.test(ua) ? "windows" : "");
@@ -914,27 +944,9 @@
       const first = $(".dl-card:not(.is-off)", modal) || $(".dl-card", modal);
       if (first) setTimeout(() => first.focus(), 60);
     });
-    // QR Code 分享：隨選載入 qrcode.js / invite.js，產生首頁網址的 QR（點圖可放大）
-    const SITE = "https://ccplus2561.github.io/MiniHub/";
-    const qrBtn = $("#dlQr");
-    function loadJs(u) {
-      return new Promise((ok, no) => {
-        const s = document.createElement("script"); s.src = u + "?v=" + (window.MH_VER || "1");
-        s.onload = ok; s.onerror = () => { s.remove(); no(); }; document.body.appendChild(s);
-      });
-    }
-    let qrLib = null;
-    function ensureQr() {
-      if (window.MiniHubInvite && typeof qrcode === "function") return Promise.resolve();
-      if (!qrLib) qrLib = loadJs("js/qrcode.js").then(() => loadJs("js/invite.js")).catch(e => { qrLib = null; throw e; });
-      return qrLib;
-    }
     if (qrBtn) qrBtn.addEventListener("click", () => {
       sfx("confirm");
-      ensureQr().then(() => MiniHubInvite.share({
-        title: "分享 MiniHub", url: SITE, name: "MiniHub 小遊戲大集合",
-        tip: "朋友用手機相機或 LINE 掃描就能直接打開。點 QR Code 可放大，方便對準掃描。"
-      })).catch(() => toast("QR Code 載入失敗，請檢查網路後再試。"));
+      shareQr({ title: "分享 MiniHub", url: SITE, name: "MiniHub 小遊戲大集合", tip: "朋友用手機相機或 LINE 掃描就能直接打開。點 QR Code 可放大，方便對準掃描。" });
     });
     // 手機版預設把「適用於此裝置」排在最前面
     if (mine === "android") { const l = $("#dlList"), a = $('[data-dl="android"]', l); if (a) l.prepend(a); }

@@ -81,7 +81,7 @@
     }
     if (store) store.removeItem(KEY);
 
-    var VER = "20261215a";   // ← 每次更新網站時修改（日期 + 當天流水字母）
+    var VER = "20261215b";   // ← 每次更新網站時修改（日期 + 當天流水字母）
     window.MH_VER = VER;   // 供 app.js 隨選載入 qrcode.js / invite.js 使用
     var CSS = "css/style.css";
     var JS = ["js/env.js", "js/protect.js", "js/guard.js", "js/games.js", "js/sfx.js", "js/notice.js", "js/app.js", "js/settings.js", "js/idle-pause.js", "js/remote.js", "js/checkin.js"];
@@ -626,6 +626,9 @@
       </button>
       <span class="player-title" id="playerTitle"></span>
       <button class="btn-icon sm" id="gameActBtn" hidden></button>
+      <button class="btn-icon sm" id="shareBtn" aria-label="QR Code 分享" title="QR Code 分享">
+        <svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3z"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1M17 17v3"/></svg>
+      </button>
       <button class="btn-icon sm" id="musicBtn" aria-label="背景音樂" title="背景音樂">
         <svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/><path class="slash" d="M3 3l18 18"/></svg>
       </button>
