@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="mobile.css">
   <script src="../../js/protect.js"></script>
   <script src="../../js/minihub-sdk.js"></script>
+  <script src="../../js/qrcode.js"></script>
+  <script src="../../js/invite.js"></script>
   <script src="../../js/notice.js"></script>
   <script src="gate.js" defer></script>
   <script src="audio.js" defer></script>
@@ -171,6 +173,18 @@
       <div class="resume-icon" aria-hidden="true">🎴</div>
       <h2 id="role-modal-title">要用什麼身分進入？</h2>
       <p class="modal-intro" id="role-modal-intro">選擇你要參加遊戲，還是在旁邊觀摩。</p>
+      <div class="resume-room" id="role-room" hidden>
+        <div class="resume-room-top">
+          <strong id="role-room-name"></strong>
+          <span class="resume-phase" id="role-room-phase"></span>
+        </div>
+        <div class="resume-room-meta">
+          <span>房間代碼<b id="role-room-code"></b></span>
+          <span>♟<b id="role-room-players"></b></span>
+          <span>房主<b id="role-room-host"></b></span>
+          <span id="role-room-lock" hidden>🔒<b>需要密碼</b></span>
+        </div>
+      </div>
       <div class="resume-actions">
         <button class="button button-primary" type="button" data-role-pick="play" id="role-play"><span>我是玩家</span><span class="button-arrow">↗</span></button>
         <button class="resume-leave" type="button" data-role-pick="spectate">👀 觀摩遊戲</button>

@@ -296,6 +296,7 @@
               <div class="invite-row">
                 <span class="invite-label">房間代碼</span><strong class="invite-code" data-room-code-center></strong>
                 <button class="invite-btn" type="button" data-room-copy>複製代碼</button>
+                <button class="invite-btn" type="button" data-room-qr>QR 邀請</button>
                 <button class="invite-btn is-share" type="button" data-room-share>分享連結</button>
               </div>
               <div class="waiting-actions" data-room-waiting>
@@ -1502,6 +1503,9 @@
       const button = hit("[data-room-copy]");
       sound.tap();
       copyText(state.room.code, () => flash(button, "已複製"));
+    } else if (hit("[data-room-qr]")) {
+      sound.tap();
+      openInviteQr();
     } else if (hit("[data-room-share]")) {
       sound.tap();
       shareLink(hit("[data-room-share]"));
@@ -1732,7 +1736,15 @@
       fallback();
     }
   }
+  // QR 邀請視窗（js/invite.js）：QR 只含「遊戲 + 房號」，掃描後先登入平台，再於進房前確認框決定是否加入
+  function openInviteQr() {
+    const room = state.room;
+    if (!room || !window.MiniHubInvite) return;
+    MiniHubInvite.open({ game: "uno", room: room.code, name: room.name, locked: room.visibility === "private" });
+  }
   function getInviteLink() {
+    // 優先使用平台邀請連結（先登入，再進房前確認）；單獨開啟遊戲頁時才退回舊的連結
+    try { if (window.MiniHub && MiniHub.inviteUrl) return MiniHub.inviteUrl("uno", state.room.code); } catch (error) { /* 退回舊連結 */ }
     const url = new URL(window.location.href);
     url.search = "";
     url.hash = "";

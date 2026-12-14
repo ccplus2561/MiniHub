@@ -67,6 +67,13 @@
     rolePlay: $("role-play"),
     roleNote: $("role-note"),
     roleIntro: $("role-modal-intro"),
+    roleRoom: $("role-room"),
+    roleRoomName: $("role-room-name"),
+    roleRoomPhase: $("role-room-phase"),
+    roleRoomCode: $("role-room-code"),
+    roleRoomPlayers: $("role-room-players"),
+    roleRoomHost: $("role-room-host"),
+    roleRoomLock: $("role-room-lock"),
     resumeIntro: $("resume-modal-intro"),
     resumeName: $("resume-room-name"),
     resumePhase: $("resume-phase"),
@@ -98,7 +105,9 @@
     sfxEnabled: true,
     isPaused: false,
     toastTimer: null,
-    inRoom: false
+    inRoom: false,
+    inviteCode: "",    // 邀請連結 / QR 帶進來的房號（登入後處理一次）
+    inviteHold: false  // 處理邀請期間，不要先跳「回到房間？」
   };
 
   // ================================
@@ -153,12 +162,28 @@
       net.checkedUid = uid;
       checkMyRoom();
     }
+
+    runInvite();
+  }
+
+  // 房間邀請（平台帶入 ?join=房號，已登入）：直接走一般「加入房間」流程——
+  // 先出現房間資訊＋「我是玩家／觀摩」確認框，有密碼的房間再輸入密碼，確認後才真的加入
+  async function runInvite() {
+    if (!state.inviteCode) return;
+    const code = state.inviteCode;
+    state.inviteCode = "";
+    try {
+      await joinRoom(code);
+    } finally {
+      setTimeout(() => { state.inviteHold = false; }, 1500);   // 稍等一下，避免同時間的「回到房間？」搶先跳出
+    }
   }
 
   // 我還在某個房間裡（斷線、重新整理）：詢問要不要回去
   async function checkMyRoom() {
     const result = await NET.mine();
     if (!result.ok || !result.rooms.length || state.inRoom || state.entering) return;
+    if (state.inviteHold) return;   // 正在處理房間邀請：joinRoom 自己會檢查是否還在別的房間
     offerResume(result.rooms[0]);
   }
 
@@ -619,6 +644,7 @@
       // 還不是這個房間的人：先選「我是玩家」或「觀摩遊戲」
       if (!room.mine && !chosenRole) {
         openModal("role", room.code);
+        fillRoleRoom(room);
         dom.rolePlay.disabled = !canPlay;
         dom.roleNote.textContent = canPlay
           ? "觀摩者看得到牌桌，但看不到任何人的手牌，也不能出牌。"
@@ -667,6 +693,18 @@
       state.busy = false;
       if (state.activeModal !== "password") state.pendingRole = null;
     }
+  }
+
+  // 進房前確認框：顯示房間資訊（房名、房主、人數、狀態、是否要密碼）
+  function fillRoleRoom(room) {
+    dom.roleRoom.hidden = false;
+    dom.roleRoomName.textContent = room.name || "未命名房間";
+    dom.roleRoomPhase.textContent = PHASE_LABELS[room.phase] || "進行中";
+    dom.roleRoomPhase.dataset.phase = room.phase || "";
+    dom.roleRoomCode.textContent = room.code || "";
+    dom.roleRoomPlayers.textContent = `${room.players}/${room.maxPlayers} 人`;
+    dom.roleRoomHost.textContent = room.host || "—";
+    dom.roleRoomLock.hidden = !room.locked;
   }
 
   function openModal(modalName, roomCode = "") {
@@ -1107,6 +1145,13 @@
     state.playerName = savedName.trim().slice(0, 16) || String(accountName || "").trim().slice(0, 16) || DEFAULT_PLAYER_NAME;
     state.sfxEnabled = true;   // 音效開關改由 MiniHub 頂端按鈕控制
     state.rooms = [];
+
+    // 房間邀請：平台開啟遊戲時帶 ?join=6位房號；先記起來並清掉網址，等登入後再處理
+    try {
+      const joinParam = String(new URLSearchParams(window.location.search).get("join") || "").trim();
+      if (/^\d{6}$/.test(joinParam)) { state.inviteCode = joinParam; state.inviteHold = true; }
+      if (window.location.search) history.replaceState(null, "", window.location.pathname);
+    } catch (error) { /* 沒有網址參數時略過 */ }
 
     attachInputHandlers();
     renderRooms();
