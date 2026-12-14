@@ -800,7 +800,7 @@
       return;
     }
     if (!state.isPaused) pause();
-    if (!window.confirm("要重新開始嗎？這一局的步數會先結算。")) {
+    if (!confirmTwice("restart", "要重新開始嗎？這一局的步數會先結算。再按一次「重新載入」確認")) {
       return;
     }
     exitSession();
@@ -833,13 +833,29 @@
   }
 
   // HUD
-  function showToast(message) {
+  // 遊戲在大廳的 iframe 裡不能用 confirm()（會直接回傳 false）：改成「再點一次確認」
+  let confirmKey = "";
+  let confirmUntil = 0;
+  function confirmTwice(key, message) {
+    const now = Date.now();
+    if (confirmKey === key && now < confirmUntil) {
+      confirmKey = "";
+      confirmUntil = 0;
+      return true;
+    }
+    confirmKey = key;
+    confirmUntil = now + 4000;
+    showToast(message, 4000);
+    return false;
+  }
+
+  function showToast(message, duration = 2400) {
     elements.toast.textContent = message;
     elements.toast.classList.add("is-visible");
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
       elements.toast.classList.remove("is-visible");
-    }, 2400);
+    }, duration);
   }
 
   function getBestScore() {
@@ -1178,7 +1194,7 @@
       showToast(`M 點不足：兌換「${name}」需要 ${price} M 點，目前只有 ${formatPoints(wallet.balance())} M 點。`);
       return false;
     }
-    if (!window.confirm(`要用 ${price} M 點兌換「${name}」嗎？\n目前餘額：${formatPoints(wallet.balance())} M 點`)) {
+    if (!confirmTwice("buy:" + name, `要用 ${price} M 點兌換「${name}」嗎？再點一次確認（餘額 ${formatPoints(wallet.balance())} M 點）`)) {
       return false;
     }
     purchasing = true;
@@ -1427,7 +1443,7 @@
   }
 
   function handleResetData() {
-    const confirmed = window.confirm("確定要重設角色選擇與本機偏好設定嗎？MiniHub 雲端成績不會刪除。");
+    const confirmed = confirmTwice("reset", "確定要重設角色選擇與本機偏好設定嗎？MiniHub 雲端成績不會刪除。再按一次確認");
     if (confirmed) {
       resetSavedState();
     }
