@@ -73,6 +73,13 @@ window.GAMES = [
     tags: { single: true, multi: false, desktop: true, kbd: false, mobileP: true, touch: true, score: true, cloud: false }
   },
   {
+    id: "daily-crossing", title: "天天過馬路", category: "動作", emoji: "🐥", icon: "icons/daily-crossing.svg",
+    colors: ["#3c8f4a", "#14301f"], path: "games/daily-crossing/index.html",
+    desc: "躲開車流、穿越河流，看你能前進幾步！\n規則：每往前一步累積步數；被車撞到、落水或停太久被畫面追上即結束。可選主題、天氣與角色。\n操作：點擊畫面或按空白鍵前進，← → 或左右滑動橫移。",
+    how: "", featured: false, board: { order: "desc", unit: "步", max: 100000 },
+    tags: { single: true, multi: false, desktop: true, kbd: true, mobileP: true, touch: true, score: true, cloud: false }
+  },
+  {
     id: "bingo", title: "賓果抽獎盤", category: "桌遊", emoji: "🧧", icon: "icons/bingo.svg",
     colors: ["#a8142a", "#4a0a14"], path: "games/bingo/index.html",
     desc: "聚會用的賓果抽獎盤：抽號、名次與進度一目了然。\n規則：主持人抽號、玩家用紙卡對號，並登錄名次。\n操作：滑鼠／觸控點擊，建議用電腦或平板橫向投屏。",
