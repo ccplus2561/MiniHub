@@ -740,6 +740,7 @@
     let on = true;
     try { on = !MH || MH.kbdOn(); } catch { on = true; }
     bar.hidden = !on;
+    document.body.classList.toggle("has-kbd-bar", on);
     document.body.style.paddingBottom = on ? bar.offsetHeight + "px" : "";
   }
 
