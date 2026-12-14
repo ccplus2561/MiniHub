@@ -394,8 +394,6 @@
     modeGrid: $("mode-grid"),
     pauseOverlay: $("pause-overlay"),
     toast: $("toast"),
-    soundButton: $("sound-button"),
-    soundIcon: $("sound-icon"),
     sfxToggle: $("sfx-toggle"),
     nicknameInput: $("nickname-input"),
     gameCanvas: $("game-canvas"),
@@ -734,8 +732,15 @@
     }
   }
 
+  // 在 MiniHub 內：音效／音樂完全由大廳「設定 > 音效」控制；獨立開啟時才用本頁開關。
+  function sfxAllowed() {
+    return hub.enabled
+      ? !hub.preferences.mute && hub.preferences.sfx
+      : state.settings.sfx && !hub.preferences.mute && hub.preferences.sfx;
+  }
+
   function applyAudioPreferences() {
-    const enabled = state.settings.sfx && !hub.preferences.mute && hub.preferences.sfx;
+    const enabled = sfxAllowed();
     sound.setEnabled(enabled);
     renderAudioControls(enabled);
     syncMusic();
@@ -943,16 +948,19 @@
     return CHARACTERS.find(character => character.id === characterId) || CHARACTERS[0];
   }
 
-  function renderAudioControls(effectiveEnabled = state.settings.sfx && !hub.preferences.mute && hub.preferences.sfx) {
-    elements.soundButton.classList.toggle("is-muted", !effectiveEnabled);
-    elements.soundButton.setAttribute("aria-pressed", String(effectiveEnabled));
-    elements.soundIcon.textContent = effectiveEnabled ? "♫" : "♪̸";
+  function renderAudioControls(effectiveEnabled = sfxAllowed()) {
+    const localRow = $("local-audio-row");
+    if (localRow) {
+      localRow.hidden = hub.enabled;   // 在 MiniHub 內不再提供遊戲自己的音效開關
+    }
     elements.sfxToggle.classList.toggle("is-on", effectiveEnabled);
     elements.sfxToggle.setAttribute("aria-checked", String(effectiveEnabled));
     elements.sfxToggle.setAttribute("aria-label", effectiveEnabled ? "關閉介面音效" : "開啟介面音效");
-    $("hub-audio-note").textContent = hub.preferences.mute
-      ? "MiniHub 目前為靜音狀態，遊戲音效會依照大廳設定停用。"
-      : "在 MiniHub 內會同步大廳音效開關與音量；獨立開啟時使用本頁設定。";
+    $("hub-audio-note").textContent = !hub.enabled
+      ? "獨立開啟時使用本頁音效開關；在 MiniHub 內會改由大廳設定控制。"
+      : hub.preferences.mute
+        ? "MiniHub 目前為全部靜音，請到 MiniHub「設定 > 音效」開啟。"
+        : "背景音樂、音效與音量皆由 MiniHub「設定 > 音效」或頂端音樂按鈕控制。";
   }
 
   function renderHUD() {
@@ -5841,7 +5849,7 @@
     const allowedByHub = api && typeof api.musicOn === "function"
       ? api.musicOn()
       : (!hub.enabled || hub.preferences.music);
-    return state.settings.sfx && !hub.preferences.mute && allowedByHub;
+    return (hub.enabled || state.settings.sfx) && !hub.preferences.mute && allowedByHub;
   }
 
   function currentThemeId() {

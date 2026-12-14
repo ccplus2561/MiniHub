@@ -88,15 +88,10 @@
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#home" data-view="home" aria-label="回到大廳首頁">
-        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <img class="brand-mark" src="../../icons/daily-crossing.svg" alt="" width="42" height="42" draggable="false">
         <span class="brand-copy"><strong>天天過馬路</strong><small>DAILY CROSSING</small></span>
       </a>
 
-      <div class="topbar-actions">
-        <button class="icon-button sound-button" id="sound-button" type="button" data-action="toggle-sfx" data-audio="sfx" aria-label="切換音效" aria-pressed="true">
-          <span id="sound-icon" aria-hidden="true">♫</span>
-        </button>
-      </div>
     </header>
 
     <main id="app-main">
@@ -180,7 +175,7 @@
         <div class="page-heading"><div><span class="section-kicker">PLAYER SETTINGS</span><h1 id="settings-title">玩家設定</h1><p>調整你的大廳偏好與玩家暱稱。</p></div><span class="settings-avatar" aria-hidden="true">🐥</span></div>
         <div class="settings-layout">
           <section class="settings-card panel"><div class="settings-card-title"><span>👤</span><div><strong>玩家資料</strong><small>讓大家認識你的冒險者名稱</small></div></div><label class="field-label" for="nickname-input">玩家暱稱</label><div class="name-field"><input id="nickname-input" type="text" maxlength="12" autocomplete="nickname" placeholder="輸入暱稱"><button class="button button-dark" type="button" data-action="save-name">儲存</button></div><p class="field-help">最多 12 個字，僅作為本遊戲的本機稱呼；雲端排行榜名稱依 MiniHub 帳戶隱私設定顯示。</p></section>
-          <section class="settings-card panel"><div class="settings-card-title"><span>🔊</span><div><strong>音效設定</strong><small>調整遊戲介面音效</small></div></div><div class="setting-row"><span><strong>遊戲音效</strong><small>角色、操作提示與天氣環境音</small></span><button class="toggle-switch is-on" id="sfx-toggle" type="button" data-action="toggle-sfx" data-audio="sfx" role="switch" aria-checked="true" aria-label="切換介面音效"><i></i></button></div><p class="field-help" id="hub-audio-note">音效設定會套用大廳的靜音偏好。</p></section>
+          <section class="settings-card panel"><div class="settings-card-title"><span>🔊</span><div><strong>音效設定</strong><small>調整遊戲介面音效</small></div></div><div class="setting-row" id="local-audio-row"><span><strong>遊戲音效</strong><small>角色、操作提示與天氣環境音</small></span><button class="toggle-switch is-on" id="sfx-toggle" type="button" data-action="toggle-sfx" data-audio="sfx" role="switch" aria-checked="true" aria-label="切換介面音效"><i></i></button></div><p class="field-help" id="hub-audio-note">音樂與音效由 MiniHub 設定控制。</p></section>
           <section class="settings-card panel"><div class="settings-card-title"><span>💾</span><div><strong>本機資料</strong><small>偏好設定（網頁版關閉即清除）；兌換的角色、主題與天氣登入後存雲端</small></div></div><div class="data-summary"><span>可選角色<strong id="settings-characters">4</strong></span><span>雲端最高步數<strong id="settings-best">0</strong></span></div><button class="button button-outline danger-button" type="button" data-action="reset-data">重設本機資料</button></section>
         </div>
       </section>
