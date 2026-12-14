@@ -80,4 +80,11 @@ body.hall .lobby { height: auto; min-height: 100dvh; justify-content: flex-start
   .text-input.small { width: 120px; }
   .room-card { flex-wrap: wrap; }
 }
+.join-card { border-color: rgba(167,237,49,.4); }
+.join-info { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.22); text-align: left; }
+.join-meta { display: grid; gap: 3px; min-width: 0; }
+.join-meta strong { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.join-meta span { color: var(--muted); font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.join-card .text-input { width: 100%; margin-bottom: 10px; }
+.join-card .confirm-actions.one { grid-template-columns: 1fr; }
 [hidden] { display: none !important; }

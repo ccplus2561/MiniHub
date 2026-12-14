@@ -9,6 +9,9 @@
     list: $("room-list"), count: $("room-count"), empty: $("list-empty"), search: $("search"),
     pd: $("pass-dlg"), pdDesc: $("pass-desc"), pdIn: $("pass-input"), pdErr: $("pass-err"), pdYes: $("pass-yes"), pdNo: $("pass-no"),
     confirm: $("confirm"), confirmDesc: $("confirm-desc"), yes: $("confirm-yes"), no: $("confirm-no"),
+    invite: $("invite-btn"),
+    jd: $("join-dlg"), jTitle: $("join-title"), jInfo: $("join-info"), jCode: $("join-code"), jName: $("join-name"), jHost: $("join-host"), jState: $("join-state"),
+    jDesc: $("join-desc"), jPass: $("join-pass"), jErr: $("join-err"), jYes: $("join-yes"), jNo: $("join-no"),
   };
   let rooms = [];
   let busy = false;
@@ -39,6 +42,7 @@
       el.code.textContent = mine.id;
       el.ownedName.textContent = (mine.passHash ? "🔒 " : "") + (mine.name || "未命名房間");
       el.ownedStatus.textContent = statusText(mine) + (mine.guestUid ? `：${mine.guestName || "對手"}` : "");
+      el.invite.hidden = !!mine.guestUid;   // 對手到齊後不用再邀請
     }
 
     const q = S.normalizeId(el.search.value);
@@ -146,4 +150,75 @@
 
   S.subscribeList(rows => { rooms = rows; render(); });
   try { MiniHub.onChange(render); } catch (e) { /* 忽略 */ }
+
+  // ===== 邀請：我的房間 → QR 視窗 =====
+  el.invite.addEventListener("click", () => {
+    const mine = rooms.find(r => r.hostUid === S.me().uid);
+    if (mine && window.MiniHubInvite) MiniHubInvite.open({ game: "ooxx", room: mine.id, name: mine.name, locked: !!mine.passHash });
+  });
+
+  // ===== 被邀請：平台帶入 ?join=房號（已登入）→ 先顯示確認框，按「加入」才真的加入 =====
+  const INVITE_ID = (() => { try { return S.normalizeId(new URLSearchParams(location.search).get("join") || ""); } catch (e) { return ""; } })();
+  let jdYes = null;
+  function closeJoin() { el.jd.hidden = true; jdYes = null; }
+  function jdErr(msg) { el.jErr.textContent = msg || ""; el.jErr.hidden = !msg; }
+  // 設定確認框內容：info = 是否顯示房間資訊；yes = 主按鈕文字（null = 只留「關閉」）
+  function jdShow({ title, desc, room, yes, onYes, pass }) {
+    el.jTitle.textContent = title;
+    el.jDesc.textContent = desc || "";
+    el.jInfo.hidden = !room;
+    if (room) {
+      el.jCode.textContent = room.id;
+      el.jName.textContent = (room.passHash ? "🔒 " : "") + (room.name || "未命名房間");
+      el.jHost.textContent = `房主：${room.hostName || "玩家"}`;
+      el.jState.textContent = `${room.guestUid ? 2 : 1}/2 ${room.guestUid ? "對戰中" : "等待中"}`;
+    }
+    el.jPass.hidden = !pass; el.jPass.value = "";
+    jdErr("");
+    el.jYes.hidden = !yes; el.jYes.disabled = false;
+    if (yes) el.jYes.textContent = yes;
+    el.jNo.textContent = yes ? "取消" : "關閉";
+    el.jNo.parentNode.classList.toggle("one", !yes);
+    jdYes = onYes || null;
+    el.jd.hidden = false;
+    (pass ? el.jPass : yes ? el.jYes : el.jNo).focus();
+  }
+  async function doJoin(id, locked) {
+    if (busy) return;
+    busy = true; jdErr(""); el.jYes.disabled = true;
+    try {
+      const res = await S.joinRoom(id, locked ? el.jPass.value : "");
+      if (res.ok) { closeJoin(); goRoom(id); return; }
+      if (res.error === "gone" || res.error === "full") {   // 已經不能加入：改成只顯示原因
+        jdShow({ title: res.error === "gone" ? "房間不存在" : "房間已滿", desc: res.error === "gone" ? `房間 ${id} 已被刪除或已過期。` : `房間 ${id} 已經有兩位玩家。` });
+        return;
+      }
+      jdErr(res.error === "pass" ? ERR.pass : (ERR[res.error] || "無法加入。"));
+    } finally { busy = false; el.jYes.disabled = false; }
+  }
+  async function showInvite() {
+    let room = null;
+    try { room = await S.get(INVITE_ID); }
+    catch (e) { jdShow({ title: "無法取得房間資訊", desc: "連線失敗，請檢查網路後重試。", yes: "重試", onYes: showInvite }); return; }
+    const uid = S.me().uid;
+    if (!room) return jdShow({ title: "房間不存在", desc: `房間 ${INVITE_ID} 已被刪除或已過期。` });
+    if (room.hostUid === uid || room.guestUid === uid) return jdShow({ title: "你已在這間房間", desc: "要回到房間嗎？", room, yes: "進入房間", onYes: () => { closeJoin(); goRoom(room.id); } });
+    if (room.guestUid) return jdShow({ title: "房間已滿", desc: "這間房間已經有兩位玩家，無法加入。", room });
+    const locked = !!room.passHash;
+    jdShow({ title: "加入房間？", desc: locked ? "這間房間有設定密碼，請輸入密碼後加入。" : "確認後會加入這間房間並開始對戰。", room, yes: "加入", pass: locked, onYes: () => doJoin(room.id, locked) });
+  }
+  async function handleInvite() {
+    if (!S.isId(INVITE_ID)) return;
+    try { history.replaceState(null, "", location.pathname); } catch (e) { /* 忽略 */ }   // 清掉 ?join=，重新整理不會再跳一次
+    if (!S.me().loggedIn) {   // 未登入（gate.js 會蓋上登入提示）：登入後再顯示
+      await new Promise(res => { const off = MiniHub.onChange(() => { if (S.me().loggedIn) { off(); res(); } }); });
+    }
+    showInvite();
+  }
+  el.jYes.addEventListener("click", () => { if (jdYes) jdYes(); });
+  el.jNo.addEventListener("click", closeJoin);
+  el.jPass.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); el.jYes.click(); } });
+  el.jd.addEventListener("click", e => { if (e.target === el.jd) closeJoin(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !el.jd.hidden) closeJoin(); });
+  handleInvite();
 })();

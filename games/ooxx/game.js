@@ -65,7 +65,7 @@
     sc: { win: $("sc-win"), draw: $("sc-draw"), loss: $("sc-loss") },
     pickTitle: $("pick-title"),
     roomBar: $("room-bar"), roomCode: $("room-code"), roomTitle: $("room-title"),
-    roomExit: $("room-exit"),
+    roomExit: $("room-exit"), roomInvite: $("room-invite"),
     notice: $("notice"), noticeTitle: $("notice-title"), noticeDesc: $("notice-desc"),
     noticeOk: $("notice-ok"), noticeCancel: $("notice-cancel")
   };
@@ -419,6 +419,7 @@
     els.roomCode.textContent = room.id;
     els.roomTitle.textContent = room.name || "";
     els.roomExit.textContent = room.hostUid === window.OOXXOnline.me().uid ? "刪除房間" : "離開房間";
+    els.roomInvite.hidden = !!room.guestUid;   // 還在等對手時才顯示「邀請」（QR / 連結）
   }
   async function onlineMove(i) {
     if (!room) return;
@@ -456,6 +457,7 @@
     $("lobby-btn").lastChild.textContent = " 房間列表";
     $("lobby-top").lastChild.textContent = " 房間列表";
     els.roomExit.addEventListener("click", exitRoom);
+    els.roomInvite.addEventListener("click", () => { if (room && window.MiniHubInvite) MiniHubInvite.open({ game: "ooxx", room: room.id, name: room.name, locked: !!room.passHash }); });
     els.noticeOk.addEventListener("click", () => { const f = noticeOnOk; hideNotice(); if (f) f(); });
     els.noticeCancel.addEventListener("click", hideNotice);
   }

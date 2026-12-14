@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="lobby.css">
   <link rel="stylesheet" href="online.css">
   <script src="../../js/minihub-sdk.js"></script>
+  <script src="../../js/qrcode.js"></script>
+  <script src="../../js/invite.js"></script>
   <script src="../../js/notice.js"></script>
   <script src="noselect.js"></script>
 </head>
@@ -46,6 +48,7 @@
         </div>
         <div class="owned-actions">
           <button class="btn btn-danger" id="del-btn" type="button">刪除</button>
+          <button class="btn" id="invite-btn" type="button">邀請</button>
           <button class="btn btn-primary" id="enter-btn" type="button">進入房間</button>
         </div>
       </div>
@@ -83,6 +86,24 @@
       <div class="confirm-actions">
         <button class="btn" id="pass-no" type="button">取消</button>
         <button class="btn btn-primary" id="pass-yes" type="button">加入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 邀請連結 / QR 掃進來：先看房間資訊，確認後才加入 -->
+  <div class="confirm-overlay" id="join-dlg" role="dialog" aria-modal="true" aria-labelledby="join-title" hidden>
+    <div class="confirm-card join-card">
+      <h2 id="join-title">加入房間？</h2>
+      <div class="join-info" id="join-info">
+        <span class="room-code" id="join-code">000000</span>
+        <div class="join-meta"><strong id="join-name"></strong><span id="join-host"></span><span id="join-state"></span></div>
+      </div>
+      <p id="join-desc"></p>
+      <input id="join-pass" class="text-input" type="text" maxlength="5" placeholder="房間密碼" autocomplete="off" spellcheck="false" aria-label="房間密碼" hidden>
+      <p class="err-line" id="join-err" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button class="btn" id="join-no" type="button">取消</button>
+        <button class="btn btn-primary" id="join-yes" type="button">加入</button>
       </div>
     </div>
   </div>

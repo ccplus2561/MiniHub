@@ -23,6 +23,10 @@
  *   MiniHub.local.persist       是否真的保存在本機（= MiniHub.env.persist）
  *   MiniHub.guestBest.get(game, { order, mode })           訪客的本機最高成績（已登入 / 瀏覽器版回傳 0）
  *   MiniHub.guestBest.submit(game, score, { order, mode }) 訪客更好才寫入（已登入 / 瀏覽器版不寫入）；回傳是否刷新紀錄
+ * ── 房間邀請 ──────────────────────────────────────────
+ *   MiniHub.inviteUrl(gameId, roomId)   產生邀請連結（平台首頁 + #play=遊戲&room=房號；不含密碼）
+ *       掃描 / 點開後，平台會先要求登入，再開啟該遊戲的 joinPath?join=房號，由遊戲顯示「進房前確認框」。
+ *       遊戲需在 js/games.js 登記 joinPath；QR 視窗見 js/invite.js（MiniHubInvite.open）
  * ── 玩家 / 排行榜 ─────────────────────────────────────
  *   MiniHub.player()            { loggedIn, uid, name, canRank, displayName, maskName(name) }
  *   MiniHub.board(gameId, { top: 3, mode, onUpdate(state) })
@@ -38,6 +42,13 @@
   "use strict";
   var P = null;   // 大廳視窗（同源時才拿得到）
   try { if (parent !== window && parent.document) P = parent; } catch (e) {}
+
+  // 平台根網址：由本 SDK 自己的網址往上一層推算（GitHub Pages 專案站 /MiniHub/ 或自訂網域都適用）
+  var ROOT = "";
+  try { var cs = document.currentScript && document.currentScript.src; if (cs) ROOT = new URL("../", cs).href; } catch (e) {}
+  function inviteUrl(game, room) {
+    return ROOT + "#play=" + encodeURIComponent(String(game)) + "&room=" + encodeURIComponent(String(room));
+  }
 
   var DEFAULTS = { mute: false, music: true, sfx: true, kbd: true, touch: true, anim: true, fsStart: false, cardSize: "m", lang: "zh-Hant", sfxVol: 70, musicVol: 70 };
   var noop = function () {};
@@ -309,6 +320,7 @@
     onPause: function (fn) { window.MiniHubPause = fn; },
     onRestart: function (fn) { window.MiniHubRestart = fn; },
     action: function (cfg) { try { if (P && P.MiniHubGameAction) P.MiniHubGameAction(cfg); } catch (e) {} },
+    inviteUrl: inviteUrl,
     requestNext: requestNext, player: player, board: board, cloud: cloud, mPoints: mPoints
   };
 })();

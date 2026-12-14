@@ -253,6 +253,18 @@
 
   /* ---------- 未登入：開始 / 繼續遊玩前需同意條款 ---------- */
   let authReady = false, consent = null;
+
+  /* ---------- 房間邀請連結 / QR：index.html#play=遊戲&room=6位房號 ----------
+   * 流程：沒登入 → 先登入（首次登入先建立資料）→ 進入該遊戲的 joinPath?join=房號 → 遊戲顯示「進房前確認框」。
+   * 平台只負責登入與帶入房號，不讀房間資料、不密碼；確認與加入都在遊戲裡。 */
+  const INVITE_KEY = "minihub.pendingJoin", INVITE_TTL = 10 * 60e3;
+  let joinRoomId = "", pendingJoin = null;
+  function saveInvite() { try { sessionStorage.setItem(INVITE_KEY, JSON.stringify(pendingJoin)); } catch (e) {} }
+  function dropInvite() { pendingJoin = null; try { sessionStorage.removeItem(INVITE_KEY); } catch (e) {} }
+  function loadInvite() {
+    try { const v = JSON.parse(sessionStorage.getItem(INVITE_KEY) || "null"); if (v && /^\d{6}$/.test(v.room) && Date.now() - v.t < INVITE_TTL) return v; } catch (e) {}
+    return null;
+  }
   document.addEventListener("minihub:auth", () => { authReady = true; });
   function askConsent(yes, no) {
     if (consent) return false;                                  // 已在詢問中
@@ -332,9 +344,11 @@
   // 這樣遊戲頁面載入 SDK 時一定拿到最新的，不會吃到瀏覽器的舊快取
   const SDK_URL = "js/minihub-sdk.js";
   const loadGame = g => {
+    const jr = joinRoomId; joinRoomId = "";   // 房間邀請的房號只用這一次（之後「重新載入」回到遊戲首頁）
+    const url = jr && g.joinPath ? g.joinPath + "?join=" + jr : g.path;
     setGameAction(null);   // 遊戲自己的頂端按鈕（例如方塊圖鑑）由新頁面載入後重新登記
     const fresh = Promise.race([fetch(SDK_URL, { cache: "no-cache" }).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
-    fresh.then(() => { if (current === g) setFrame(bust(g.path)); });
+    fresh.then(() => { if (current === g) setFrame(bust(url)); });
   };
   /* 遊戲可在頂端列「背景音樂」左邊放一顆自己的按鈕（MiniHub.action）；沒登記就不顯示 */
   const actBtn = $("#gameActBtn");
@@ -731,7 +745,9 @@
   }
   function showLegal(tab) {
     if (consent) settleConsent(false);   // 看條款 = 先不遊玩（下一局的情況會回首頁）
+    loginBusy = true;
     ["loginModal", "helpModal", "perkModal", "acctModal", "logoutModal", "nameModal", "pwModal", "linkModal", "noticeModal", "deleteModal"].forEach(closeModal);   // 建立資料視窗必須完成，不在此關閉
+    loginBusy = false;
     legalTab(tab);
     showView("about");
   }
@@ -753,7 +769,12 @@
     const f = $("[data-autofocus]", m);
     if (f) setTimeout(() => f.focus(), 60);   // 讓鍵盤 / 手把可直接按 Enter
   }
-  function closeModal(id) { $("#" + id).hidden = true; }
+  let loginBusy = false;   // 登入視窗是因為「開始登入 / 看條款」而關閉（不是玩家取消）
+  function closeModal(id) {
+    $("#" + id).hidden = true;
+    if (id === "loginModal" && !loginBusy) dropInvite();                // 玩家取消登入：丟掉待加入的房間邀請
+    if (id === "profileModal") setTimeout(runInvite, 0);                // 首次登入建立完資料：接著處理房間邀請
+  }
   let signedIn = false;
   $("#loginBtn").addEventListener("click", () => {
     if (!signedIn) { if (window.MiniHubAuth) MiniHubAuth.preload(); $("#loginAgreeChk").checked = false; return openModal("loginModal"); }   // 按登入才開始載入 Firebase
@@ -939,7 +960,7 @@
   }
   $$("#loginModal [data-provider]").forEach(b => b.addEventListener("click", () => {
     if (needAgree()) return;
-    closeModal("loginModal");
+    loginBusy = true; closeModal("loginModal"); loginBusy = false;
     if (!window.MiniHubAuth) return toast("登入服務載入失敗，請檢查網路後重新整理");
     MiniHubAuth.signIn(b.dataset.provider).catch(signInFail);
   }));
@@ -994,7 +1015,7 @@
   $$("#loginModal [data-acct]").forEach(b => b.addEventListener("click", () => {
     if (needAgree()) return;
     if (window.MiniHubAuth) MiniHubAuth.preload();
-    closeModal("loginModal"); acctMode = "login";
+    loginBusy = true; closeModal("loginModal"); loginBusy = false; acctMode = "login";
     aName.value = aPw.value = aPw2.value = ""; paintAcct();
     openModal("acctModal");
   }));
@@ -1128,6 +1149,7 @@
     validateName();
   });
   $("#profCancel").addEventListener("click", () => {
+    dropInvite();   // 取消建立資料 = 登出，房間邀請一併作廢
     closeModal("profileModal");
     if (window.MiniHubAuth) MiniHubAuth.signOut();   // 未完成建立就取消 → 同時登出
   });
@@ -1364,7 +1386,38 @@
     sfx("open"); openModal("noticeModal");
   });
 
-  // 分享連結：index.html#play=snake
+  /* ---------- 房間邀請：登入完成後開啟遊戲 ---------- */
+  function runInvite() {
+    if (!pendingJoin || !signedIn || !authReady) return;
+    if (!$("#profileModal").hidden) return;                       // 首次登入還在建立資料：完成後由 closeModal 再呼叫
+    if (Date.now() - pendingJoin.t > INVITE_TTL) return dropInvite();
+    const g = games.find(x => x.id === pendingJoin.id), room = pendingJoin.room;
+    dropInvite();
+    if (!g || !g.joinPath || !player.hidden) return;
+    joinRoomId = room; openGame(g); joinRoomId = "";
+  }
+  function startInvite(g, room) {
+    pendingJoin = { id: g.id, room, t: Date.now() }; saveInvite();
+    let done = false;
+    const go = () => {
+      if (done) return; done = true;
+      if (!pendingJoin) return;
+      if (signedIn) return runInvite();
+      toast("這是房間邀請，請先登入，登入後會帶你到房間。");
+      promptLogin();
+    };
+    if (authReady) go();
+    else { document.addEventListener("minihub:auth", () => setTimeout(go, 0), { once: true }); setTimeout(() => { authReady = true; go(); }, 5000); }
+  }
+  document.addEventListener("minihub:auth", () => setTimeout(runInvite, 0));   // 登入 / 還原登入完成
+
+  // 分享連結：index.html#play=snake；房間邀請：index.html#play=ooxx&room=123456
   const m = location.hash.match(/play=([\w-]+)/);
-  if (m) { const g = games.find(x => x.id === m[1]); if (g) openGame(g); }
+  const mr = location.hash.match(/[#&]room=(\d{6})(?!\d)/);
+  const sg = m && games.find(x => x.id === m[1]);
+  if (sg && mr && sg.joinPath) {
+    history.replaceState(history.state, "", location.pathname + location.search);   // 網址上的房號用過就清掉
+    startInvite(sg, mr[1]);
+  } else if (sg) openGame(sg);
+  else { const v = loadInvite(); if (v) { const g = games.find(x => x.id === v.id); if (g && g.joinPath) { pendingJoin = v; if (authReady) runInvite(); } } }
 })();

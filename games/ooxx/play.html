@@ -9,6 +9,8 @@
   <title>OOXX</title>
   <link rel="stylesheet" href="style.css">
   <script src="../../js/minihub-sdk.js"></script>
+  <script src="../../js/qrcode.js"></script>
+  <script src="../../js/invite.js"></script>
   <script src="../../js/notice.js"></script>
 </head>
 <body>
@@ -23,6 +25,7 @@
     <div class="room-bar" id="room-bar" hidden>
       <span class="room-chip" id="room-code">------</span>
       <span class="room-title" id="room-title"></span>
+      <button class="secondary-button room-mini" id="room-invite" type="button" hidden>邀請</button>
       <button class="secondary-button room-mini room-danger" id="room-exit" type="button">離開房間</button>
     </div>
 

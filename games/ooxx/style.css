@@ -555,7 +555,7 @@ h1 { font-size: clamp(26px, calc(var(--vh) * 4.6), 42px); }
 
 /* ===== 雙人連線：房間列 ===== */
 .room-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin: 2px auto 0; padding: 0 12px; }
-.room-bar[hidden] { display: none; }
+.room-bar[hidden], .room-bar [hidden] { display: none; }
 .room-chip { padding: 10px 16px; border-radius: 12px; background: rgba(0,0,0,.35); color: var(--green); font: 800 26px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 4px; }
 .room-title { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 16px; }
 .room-mini { min-height: 48px !important; padding: 0 20px !important; font-size: 18px !important; font-weight: 700 !important; }

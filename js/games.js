@@ -7,6 +7,8 @@
  *   emoji     卡片圖示（之後可改成 icon: "games/xxx/icon.png"）
  *   colors    卡片漸層 [起, 終]
  *   path      遊戲入口；留空 = 顯示「封測中」
+ *   joinPath  （選填）支援「房間邀請連結 / QR」的遊戲才寫：收到邀請時改開這一頁並帶 ?join=房號（遊戲在該頁顯示進房前確認框）。
+ *             平台只負責「先登入 → 進入遊戲」，不碰房間資料；邀請視窗見 js/invite.js
  *   desc      一句話介紹
  *   featured  是否顯示在首頁精選
  *   music     false = 這款遊戲沒有背景音樂：遊戲頂端的音樂按鈕會停用（不寫 = 有音樂）
@@ -53,7 +55,7 @@ window.GAMES = [
   },
   {
     id: "ooxx", title: "OOXX 圈叉", category: "益智", emoji: "⭕", icon: "icons/ooxx.svg",
-    colors: ["#4a8f1c", "#17240f"], path: "games/ooxx/index.html",
+    colors: ["#4a8f1c", "#17240f"], path: "games/ooxx/index.html", joinPath: "games/ooxx/online.html",
     desc: "經典圈圈叉叉，單人挑戰無敵電腦，或與朋友同機對戰！\n規則：3 × 3 棋盤，先連成一線（橫、直、斜）者獲勝，下滿平手；單人模式的電腦不會輸，可選符號與先後手。\n操作：點擊格子落子，或按 1–9 鍵、R 重新開始。",
     how: "", featured: false,
     tags: { single: true, multi: true, desktop: true, kbd: true, mobileP: true, touch: true, score: false, cloud: false }
