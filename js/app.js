@@ -141,6 +141,17 @@
   // 兩欄由左到右、由上到下排列：左欄 單人遊玩／支援電腦／鍵盤控制／成績紀錄，右欄 多人連線／手機直式／觸碰滑動／雲端存檔
   const TAGS = [["single", "單人遊玩"], ["multi", "多人連線"], ["desktop", "支援電腦"], ["mobileP", "手機直式"],
                 ["kbd", "鍵盤控制"], ["touch", "觸碰滑動"], ["score", "成績紀錄"], ["cloud", "雲端存檔"]];
+  // 滑鼠停留（手機點一下）顯示的說明：[支援時, 不支援時]
+  const TAG_TIPS = {
+    single: ["不用登入，立即開玩。", "這款遊戲不支援單人遊玩。"],
+    multi: ["登入後可組隊、多人線上遊玩。", "這款遊戲不支援多人連線。"],
+    desktop: ["可以用電腦版遊玩。", "這款遊戲不支援電腦版。"],
+    mobileP: ["可以用手機直式遊玩。", "這款遊戲不支援手機直式。"],
+    kbd: ["電腦版可用鍵盤操作。", "這款遊戲不支援鍵盤操作。"],
+    touch: ["可用滑鼠或手指操作。", "這款遊戲不支援觸碰滑動。"],
+    score: ["登入後記錄最高分，和全服玩家比拚。", "這款遊戲沒有成績紀錄。"],
+    cloud: ["登入後，退出或換裝置都能接續進度。", "這款遊戲無法接續上次進度。"]
+  };
   function setTagsOpen(open) {
     const box = $("#gameTags"), btn = $("#tagsToggle");
     box.classList.toggle("open", open);
@@ -151,7 +162,7 @@
   function paintTags(g) {
     const t = Object.assign({}, TAG_DEFAULT, g.tags || {}, g.tagShow || {});   // tagShow：只覆蓋顯示，不影響功能
     $("#gameTags").innerHTML = TAGS.map(([k, n]) =>
-      `<span class="${t[k] === true ? "yes" : t[k] === false ? "no" : "na"}"><i>${t[k] === true ? "✔" : t[k] === false ? "✘" : "─"}</i>${n}</span>`).join("");
+      `<span class="${t[k] === true ? "yes" : t[k] === false ? "no" : "na"}" tabindex="0"><i>${t[k] === true ? "✔" : t[k] === false ? "✘" : "─"}</i>${n}<em role="tooltip">${TAG_TIPS[k][t[k] === true ? 0 : 1]}</em></span>`).join("");
   }
 
   /* ---------- 遊戲庫 / 分類 ---------- */
