@@ -1208,13 +1208,16 @@
   async function joinRoom(code, password, role) {
     const m = me();
     if (!m.uid) return { ok: false, error: "login" };
-    const cur = await run(c => c.get(code));
-    if (!cur) return { ok: false, error: "gone" };
-    const member = cur.players.some(p => p.id === m.uid) || (cur.spectators || []).some(s => s.id === m.uid);
     let hash = "";
-    if (cur.passHash && !member && cur.hostId !== m.uid) {
-      hash = await hashPass(String(password || ""), cur.passSalt || "");
-      if (hash !== cur.passHash) return { ok: false, error: "pass" };
+    // 沒輸入密碼就不必先讀一次房間（交易裡本來就會讀並檢查密碼／房間是否還在），少一趟網路往返
+    if (password) {
+      const cur = await run(c => c.get(code));
+      if (!cur) return { ok: false, error: "gone" };
+      const member = cur.players.some(p => p.id === m.uid) || (cur.spectators || []).some(s => s.id === m.uid);
+      if (cur.passHash && !member && cur.hostId !== m.uid) {
+        hash = await hashPass(String(password), cur.passSalt || "");
+        if (hash !== cur.passHash) return { ok: false, error: "pass" };
+      }
     }
     const res = await run(c => c.run(code, () => ({}), ctx => {
       const r = ctx.room, p = r.players.find(x => x.id === m.uid);

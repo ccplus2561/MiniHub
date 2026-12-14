@@ -638,31 +638,45 @@
     state.busy = true;
 
     try {
-      const found = await NET.getRoom(normalizedCode);
+      // 大廳的房間列表是即時訂閱的：有就直接用，省掉兩趟網路往返（真正的人數／密碼／階段仍由伺服器在加入時再檢查一次）
+      let room = findRoomByCode(normalizedCode);
 
-      if (!found.ok) {
-        if (fromInvite && found.error === "network") {
-          return "retry";   // 邀請：雲端還沒連上，稍後自動再試
+      if (room) {
+        const other = state.rooms.find(entry => entry.mine && entry.code !== room.code);
+
+        if (other) {
+          closeModal(false);
+          offerResume(other);
+          return;
+        }
+      } else {
+        const found = await NET.getRoom(normalizedCode);
+
+        if (!found.ok) {
+          if (fromInvite && found.error === "network") {
+            return "retry";   // 邀請：雲端還沒連上，稍後自動再試
+          }
+
+          showToast(netError(found), "error");
+          sound.error();
+          return;
         }
 
-        showToast(netError(found), "error");
-        sound.error();
-        return;
+        room = found.room;
+
+        // 還在其他房間裡：先回去或離開
+        const mine = await NET.mine();
+
+        if (mine.ok && mine.rooms.some(entry => entry.code !== room.code)) {
+          closeModal(false);
+          offerResume(mine.rooms.find(entry => entry.code !== room.code));
+          return;
+        }
       }
 
-      const room = found.room;
-
-      // 還在其他房間裡：先回去或離開
-      const mine = await NET.mine();
-
-      if (mine.ok && mine.rooms.some(entry => entry.code !== room.code)) {
-        closeModal(false);
-        offerResume(mine.rooms.find(entry => entry.code !== room.code));
-        return;
-      }
-
-      const chosenRole = role || state.pendingRole || null;
       const canPlay = room.players < room.maxPlayers && room.phase === "waiting";
+      // 座位已滿或遊戲已開始：只能觀摩，不用再問一次「玩家／觀摩」
+      const chosenRole = role || state.pendingRole || (!room.mine && !canPlay ? "spectate" : null);
 
       // 還不是這個房間的人：先選「我是玩家」或「觀摩遊戲」
       if (!room.mine && !chosenRole) {
@@ -699,6 +713,11 @@
       const result = await NET.joinRoom(room.code, enteredPassword === undefined ? "" : String(enteredPassword).trim(), asSpectator ? "spectate" : "play");
 
       if (!result.ok) {
+        if (result.error === "pass" && enteredPassword === undefined) {
+          openModal("password", room.code);   // 列表資料過期（房間剛設了密碼）：改問密碼
+          return;
+        }
+
         if (result.error === "pass") {
           dom.passwordInput.value = "";
           focusField(dom.passwordInput);
@@ -936,7 +955,19 @@
       return false;
     }
 
-    openModal("join", trigger.dataset.joinCode);
+    // 直接進房（不再先跳出「確認房間代碼」視窗）；按鈕顯示「進入中…」避免連點
+    if (trigger.disabled) {
+      return true;
+    }
+
+    const label = trigger.textContent;
+    trigger.disabled = true;
+    trigger.textContent = "進入中…";
+    sound.tap();
+    Promise.resolve(joinRoom(trigger.dataset.joinCode)).finally(() => {
+      trigger.disabled = false;
+      trigger.textContent = label;
+    });
     return true;
   }
 
@@ -1141,8 +1172,14 @@
   function handleQuickJoinSubmit(event) {
     event.preventDefault();
     const code = dom.quickRoomCode.value.trim().toUpperCase();
-    openModal("join", code);
     dom.quickRoomCode.value = "";
+
+    if (code.length === ROOM_CODE_LENGTH) {
+      joinRoom(code);
+      return;
+    }
+
+    openModal("join", code);
   }
 
   function normalizeRoomCodeInput(event) {
