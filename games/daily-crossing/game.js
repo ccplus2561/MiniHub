@@ -3,7 +3,8 @@
 
   // 設定常數
   const GAME_ID = "daily-crossing";
-  const STORAGE_KEY = "dailyCrossing.v1";
+  const STORAGE_KEY = "dailyCrossing.v1";   // MiniHub.local 的 key（只有 Windows / Android App 才真的寫入本機）
+  const MH = window.MiniHub || null;       // MiniHub SDK（index.html 先載入；單獨開啟時為 null）
   const DEFAULT_NICKNAME = "旅人";
   const MODES = {
     random: { name: "隨機天氣", icon: "🎲", description: "日夜晴雨隨時間自然變化。" },
@@ -412,7 +413,7 @@
   let gameContext = mainContext;
 
   // 角色解鎖：除了預設的小雞，其他角色都要花 1 M 點兌換。
-  // M 點目前只存在這台裝置（localStorage），尚未與 MiniHub 帳號橋接；合併時只需替換下方 wallet 的實作。
+  // M 點使用 MiniHub 帳號的 M 點（MiniHub.mPoints）；兌換紀錄存在 MiniHub 雲端存檔（登入後才能兌換）。
   const DEFAULT_CHARACTER = "chick";
   const CHARACTER_PRICE = 1;
   // 主題與天氣同樣上鎖：只有「隨機」與預設的「經典」主題、「日間」天氣免費，其他各要 1 M 點。
@@ -422,7 +423,6 @@
   const ITEM_PRICE = 1;
   // 複合天氣（夜裡下雨等）要同時解鎖它包含的每一種天氣。
   const WEATHER_PARTS = { day: ["day"], night: ["night"], rain: ["rain"], snow: ["snow"], wind: ["wind"], nightRain: ["night", "rain"], nightSnow: ["night", "snow"], nightWind: ["night", "wind"] };
-  const DAILY_M_POINTS = 1; // 對應 MiniHub 每日簽到 +1 M；每天第一次開啟遊戲自動領取
 
   // 狀態
   function createDefaultState() {
@@ -434,8 +434,6 @@
       unlockedCharacters: [DEFAULT_CHARACTER],
       unlockedThemes: [],
       unlockedModes: [],
-      mPoints: 0,
-      lastDailyKey: "",
       completedMissions: [],
       viewedCharacters: false,
       settings: {
@@ -507,109 +505,155 @@
     return `${year}-${month}-${day}`;
   }
 
+  // 套用一份存檔（本機或雲端）；欄位缺漏或不合法時保留目前值
+  function applySaved(saved) {
+    if (!saved || typeof saved !== "object") {
+      return;
+    }
+    if (typeof saved.nickname === "string" && saved.nickname.trim()) {
+      state.nickname = saved.nickname.trim().slice(0, 12);
+    }
+    const cleanIds = (list, table, free) => Array.isArray(list)
+      ? Array.from(new Set(list.filter(id => Object.prototype.hasOwnProperty.call(table, id) && !free.includes(id))))
+      : [];
+    if (Array.isArray(saved.unlockedThemes)) state.unlockedThemes = cleanIds(saved.unlockedThemes, THEMES, FREE_THEMES);
+    if (Array.isArray(saved.unlockedModes)) state.unlockedModes = cleanIds(saved.unlockedModes, MODES, FREE_MODES);
+    if (Object.prototype.hasOwnProperty.call(MODES, saved.selectedMode) && (FREE_MODES.includes(saved.selectedMode) || state.unlockedModes.includes(saved.selectedMode))) {
+      state.selectedMode = saved.selectedMode;
+    }
+    if (saved.selectedTheme === "antarctic" || saved.selectedTheme === "arctic") {
+      saved.selectedTheme = "polar"; // 舊版的南極／北極已合併為「南北極」
+    }
+    if (Object.prototype.hasOwnProperty.call(THEMES, saved.selectedTheme) && (FREE_THEMES.includes(saved.selectedTheme) || state.unlockedThemes.includes(saved.selectedTheme))) {
+      state.selectedTheme = saved.selectedTheme;
+    }
+    if (Array.isArray(saved.unlockedCharacters)) {
+      state.unlockedCharacters = Array.from(new Set([DEFAULT_CHARACTER, ...saved.unlockedCharacters.filter(id =>
+        id !== DEFAULT_CHARACTER && CHARACTERS.some(character => character.id === id)
+      )]));
+    }
+    if (CHARACTERS.some(character => character.id === saved.selectedCharacter) && state.unlockedCharacters.includes(saved.selectedCharacter)) {
+      state.selectedCharacter = saved.selectedCharacter;
+    }
+    const savedMissions = Array.isArray(saved.completedMissions)
+      ? saved.completedMissions
+      : saved.claimedMissions;
+    if (Array.isArray(savedMissions)) {
+      state.completedMissions = savedMissions.filter(id =>
+        MISSIONS.some(mission => mission.id === id)
+      );
+    }
+    state.viewedCharacters = saved.viewedCharacters === true;
+    if (saved.settings && typeof saved.settings === "object") {
+      state.settings.sfx = saved.settings.sfx !== false;
+    }
+  }
+
+  // 本機只放偏好（App 才會真的保存；網頁版只在記憶體）。已兌換的項目屬於帳號，只存雲端。
   function loadSavedState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        return;
-      }
-
-      const saved = JSON.parse(raw);
-      if (!saved || typeof saved !== "object") {
-        return;
-      }
-
-      // 升級時順便清除舊版存在 localStorage 的最高分，後續只保留玩家偏好設定。
-      if (Object.prototype.hasOwnProperty.call(saved, "bestScore")) {
-        delete saved.bestScore;
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch { /* 清理失敗不影響遊戲 */ }
-      }
-
-      if (typeof saved.nickname === "string" && saved.nickname.trim()) {
-        state.nickname = saved.nickname.trim().slice(0, 12);
-      }
-      const cleanIds = (list, table, free) => Array.isArray(list)
-        ? Array.from(new Set(list.filter(id => Object.prototype.hasOwnProperty.call(table, id) && !free.includes(id))))
-        : [];
-      state.unlockedThemes = cleanIds(saved.unlockedThemes, THEMES, FREE_THEMES);
-      state.unlockedModes = cleanIds(saved.unlockedModes, MODES, FREE_MODES);
-      if (Object.prototype.hasOwnProperty.call(MODES, saved.selectedMode) && (FREE_MODES.includes(saved.selectedMode) || state.unlockedModes.includes(saved.selectedMode))) {
-        state.selectedMode = saved.selectedMode;
-      }
-      if (saved.selectedTheme === "antarctic" || saved.selectedTheme === "arctic") {
-        saved.selectedTheme = "polar"; // 舊版的南極／北極已合併為「南北極」
-      }
-      if (Object.prototype.hasOwnProperty.call(THEMES, saved.selectedTheme) && (FREE_THEMES.includes(saved.selectedTheme) || state.unlockedThemes.includes(saved.selectedTheme))) {
-        state.selectedTheme = saved.selectedTheme;
-      }
-      if (Array.isArray(saved.unlockedCharacters)) {
-        state.unlockedCharacters = [DEFAULT_CHARACTER, ...saved.unlockedCharacters.filter(id =>
-          id !== DEFAULT_CHARACTER && CHARACTERS.some(character => character.id === id)
-        )];
-        state.unlockedCharacters = Array.from(new Set(state.unlockedCharacters));
-      }
-      const savedPoints = Number(saved.mPoints);
-      if (Number.isFinite(savedPoints) && savedPoints > 0) {
-        state.mPoints = Math.round(savedPoints * 10) / 10;
-      }
-      if (typeof saved.lastDailyKey === "string") {
-        state.lastDailyKey = saved.lastDailyKey;
-      }
-      if (CHARACTERS.some(character => character.id === saved.selectedCharacter) && state.unlockedCharacters.includes(saved.selectedCharacter)) {
-        state.selectedCharacter = saved.selectedCharacter;
-      }
-      // 舊版 bestScore 不再讀取；最高步數只由 MiniHub 雲端排行榜提供。
-      const savedMissions = Array.isArray(saved.completedMissions)
-        ? saved.completedMissions
-        : saved.claimedMissions;
-      if (Array.isArray(savedMissions)) {
-        state.completedMissions = savedMissions.filter(id =>
-          MISSIONS.some(mission => mission.id === id)
-        );
-      }
-      state.viewedCharacters = saved.viewedCharacters === true;
-      if (saved.settings && typeof saved.settings === "object") {
-        state.settings.sfx = saved.settings.sfx !== false;
+      const raw = MH ? MH.local.get(STORAGE_KEY) : null;
+      if (raw) {
+        applySaved(JSON.parse(raw));
       }
     } catch {
-      // 瀏覽器封鎖或損壞的本機資料不應中斷大廳。
+      // 損壞的本機資料不應中斷遊戲。
     }
   }
 
-  function saveState() {
+  function buildSaved(withUnlocks) {
+    const saved = {
+      nickname: state.nickname,
+      selectedMode: state.selectedMode,
+      selectedTheme: state.selectedTheme,
+      selectedCharacter: state.selectedCharacter,
+      completedMissions: state.completedMissions,
+      viewedCharacters: state.viewedCharacters,
+      settings: state.settings
+    };
+    if (withUnlocks) {
+      saved.v = 1;
+      saved.unlockedCharacters = state.unlockedCharacters;
+      saved.unlockedThemes = state.unlockedThemes;
+      saved.unlockedModes = state.unlockedModes;
+    }
+    return saved;
+  }
+
+  // ===== 雲端存檔（登入後：已兌換的角色／主題／天氣 + 偏好） =====
+  const cloud = MH && typeof MH.cloud === "function" ? MH.cloud(GAME_ID) : null;
+  let cloudUid = "";      // 已完成讀取（才允許寫入）的帳號
+  let cloudBusy = false;
+  const myUid = () => {
+    try { return MH && MH.player ? MH.player().uid || "" : ""; } catch { return ""; }
+  };
+  const cloudReady = () => !!cloud && !!cloudUid && cloudUid === myUid();
+
+  function saveState(flush = false) {
     try {
-      const saved = {
-        nickname: state.nickname,
-        selectedMode: state.selectedMode,
-        selectedTheme: state.selectedTheme,
-        selectedCharacter: state.selectedCharacter,
-        unlockedCharacters: state.unlockedCharacters,
-        unlockedThemes: state.unlockedThemes,
-        unlockedModes: state.unlockedModes,
-        mPoints: state.mPoints,
-        lastDailyKey: state.lastDailyKey,
-        completedMissions: state.completedMissions,
-        viewedCharacters: state.viewedCharacters,
-        settings: state.settings
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      if (MH) MH.local.set(STORAGE_KEY, JSON.stringify(buildSaved(false)));
     } catch {
-      showToast("無法儲存本機資料，仍可繼續使用大廳。");
+      // 本機寫入失敗不影響遊戲。
+    }
+    if (cloudReady()) {
+      cloud.save(buildSaved(true));
+      if (flush) cloud.flush();
     }
   }
 
-  // 本機 M 點錢包（合併 MiniHub 時，把這幾個函式改接 MiniHub.mPoints 即可）。
-  const wallet = {
-    balance: () => state.mPoints,
-    spend(amount) {
-      if (state.mPoints + 1e-9 < amount) {
-        return false;
+  // 登出或換帳號時，清掉上一個帳號的兌換紀錄
+  function resetPurchases() {
+    const free = createDefaultState();
+    state.unlockedCharacters = free.unlockedCharacters;
+    state.unlockedThemes = free.unlockedThemes;
+    state.unlockedModes = free.unlockedModes;
+    if (!isCharacterUnlocked(state.selectedCharacter)) state.selectedCharacter = free.selectedCharacter;
+    if (!isThemeUnlocked(state.selectedTheme)) state.selectedTheme = free.selectedTheme;
+    if (!isModeUnlocked(state.selectedMode)) state.selectedMode = free.selectedMode;
+  }
+
+  async function syncCloud() {
+    if (!cloud || cloudBusy) return;
+    const uid = myUid();
+    if (uid && uid === cloudUid) return;
+    if (cloudUid) {   // 登出或換帳號
+      cloudUid = "";
+      resetPurchases();
+      renderAll();
+    }
+    if (!uid) return;
+    cloudBusy = true;
+    try {
+      const result = await cloud.load();
+      if (!result || !result.ok || myUid() !== uid) return;   // 讀取失敗：不開放寫入，避免蓋掉雲端資料
+      cloudUid = uid;
+      if (result.data && typeof result.data === "object") {
+        applySaved(result.data);
+      } else {
+        saveState(true);   // 第一次使用：建立雲端存檔
       }
-      state.mPoints = Math.max(0, Math.round((state.mPoints - amount) * 10) / 10);
-      return true;
+      renderAll();
+      applyAudioPreferences();
+    } catch {
+      // 雲端暫時不可用：維持未讀取狀態（無法兌換）。
+    } finally {
+      cloudBusy = false;
+      if (myUid() !== cloudUid) syncCloud();   // 讀取途中帳號又變了
+    }
+  }
+
+  // M 點錢包：直接使用 MiniHub 帳號的 M 點（未登入 = 0）
+  const wallet = {
+    balance() {
+      try { return MH && MH.mPoints ? Number(MH.mPoints.balance()) || 0 : 0; } catch { return 0; }
     },
-    add(amount) {
-      state.mPoints = Math.round((state.mPoints + amount) * 10) / 10;
+    async spend(amount) {
+      try {
+        if (MH && MH.mPoints) return await MH.mPoints.spend(amount);
+      } catch {
+        // 下方回傳不可用
+      }
+      return { ok: false, code: "unavailable" };
     }
   };
 
@@ -633,21 +677,10 @@
     return characterId === DEFAULT_CHARACTER || state.unlockedCharacters.includes(characterId);
   }
 
-  function claimDailyPoints() {
-    const today = getDateKey();
-    if (state.lastDailyKey === today) {
-      return;
-    }
-    state.lastDailyKey = today;
-    wallet.add(DAILY_M_POINTS);
-    saveState();
-    showToast(`每日登入 +${DAILY_M_POINTS} M 點`);
-  }
-
   function resetSavedState() {
-    // 已兌換的角色與 M 點是玩家的資產，重設偏好時要保留。
-    const { unlockedCharacters, unlockedThemes, unlockedModes, mPoints, lastDailyKey } = state;
-    Object.assign(state, createDefaultState(), { unlockedCharacters, unlockedThemes, unlockedModes, mPoints, lastDailyKey });
+    // 已兌換的角色、主題與天氣是玩家的資產，重設偏好時要保留。
+    const { unlockedCharacters, unlockedThemes, unlockedModes } = state;
+    Object.assign(state, createDefaultState(), { unlockedCharacters, unlockedThemes, unlockedModes });
     saveState();
     renderAll();
     showView("home");
@@ -672,19 +705,13 @@
   });
 
   function readHubPreferences() {
-    const api = window.MiniHub;
-    if (!api || typeof api.prefs !== "function") {
+    if (!MH) {
       hub.preferences = { mute: false, sfx: true, music: true };
       return;
     }
-
     try {
-      const preferences = api.prefs() || {};
-      hub.preferences = {
-        mute: preferences.mute === true,
-        sfx: preferences.sfx !== false,
-        music: preferences.music !== false
-      };
+      const preferences = MH.prefs() || {};
+      hub.preferences = { mute: preferences.mute === true, sfx: MH.sfxOn(), music: MH.musicOn() };
     } catch {
       hub.preferences = { mute: false, sfx: true, music: true };
     }
@@ -742,17 +769,42 @@
     }
 
     if (typeof api.onRestart === "function") {
-      api.onRestart(requestStartSession);
+      api.onRestart(handleHubRestart);
     }
+
+    syncCloud();
+    if (cloud && typeof api.onChange === "function") {
+      api.onChange(syncCloud);
+    }
+  }
+
+  // 大廳頂端「重新載入」：遊戲中 → 確認後結算並重新開始；不在遊戲中 → 重新載入頁面
+  function handleHubRestart() {
+    if (!state.activeSession) {
+      if (cloud) cloud.flush();
+      window.location.reload();
+      return;
+    }
+    if (!state.isPaused) pause();
+    if (!window.confirm("要重新開始嗎？這一局的步數會先結算。")) {
+      return;
+    }
+    exitSession();
+    requestStartSession();
   }
 
   function submitScore(score) {
     const value = Math.floor(Number(score));
-    if (!hub.board || !hub.boardState.logged || !Number.isFinite(value) || value <= 0) {
+    if (!Number.isFinite(value) || value <= 0) {
       return;
     }
-    // MiniHub.board 會檢查個人最佳，只把較佳成績寫入雲端；本遊戲不另存本機分數。
-    hub.board.submit(value);
+    if (hub.board && hub.boardState.logged) {
+      // MiniHub.board 會檢查個人最佳，只把較佳成績寫入雲端。
+      hub.board.submit(value);
+    } else if (MH && MH.guestBest && MH.guestBest.submit(GAME_ID, value)) {
+      // 訪客最高步數：只有 Windows / Android App 才會保存在本機（網頁版不保存）。
+      renderHUD();
+    }
   }
 
   function pause() {
@@ -779,7 +831,14 @@
   }
 
   function getBestScore() {
-    return hub.boardState.logged ? Math.max(0, Math.floor(Number(hub.boardState.best) || 0)) : 0;
+    if (hub.boardState.logged) {
+      return Math.max(0, Math.floor(Number(hub.boardState.best) || 0));
+    }
+    try {
+      return MH && MH.guestBest ? Math.max(0, Math.floor(Number(MH.guestBest.get(GAME_ID)) || 0)) : 0;
+    } catch {
+      return 0;
+    }
   }
 
   function renderRanking() {
@@ -818,9 +877,9 @@
     };
 
     if (!boardState.supported) {
-      addRow("—", "尚未連接 MiniHub 排行榜", 0, "合併時需在 js/games.js 登記 daily-crossing", false);
+      addRow("—", "目前無法連線排行榜", 0, "請從 MiniHub 大廳開啟遊戲", false);
     } else if (!boardState.logged) {
-      addRow("—", "登入 MiniHub 後即可參與", 0, "訪客成績不會儲存在本機", false);
+      addRow("—", "登入 MiniHub 後即可參與", 0, "登入後成績才會同步雲端排行榜", false);
     } else if (!boardState.rankOn) {
       addRow("—", "目前未加入公開排行榜", 0, "個人最佳仍會同步至雲端", false);
     } else if (boardState.top && boardState.top.length) {
@@ -842,13 +901,13 @@
     const note = $("cloud-ranking-note");
     if (!note) return;
     if (!boardState.supported) {
-      note.textContent = "此遊戲已預留 MiniHub SDK 介面；合併時需在 MiniHub/js/games.js 登記 daily-crossing 排行榜規格。";
+      note.textContent = "目前無法連線 MiniHub 排行榜，請從 MiniHub 大廳開啟遊戲。";
     } else if (!boardState.logged) {
-      note.textContent = "登入 MiniHub 後，個人最高步數與排行榜才會同步雲端；訪客分數不會寫入本機。";
+      note.textContent = "登入 MiniHub 後，個人最高步數與排行榜才會同步雲端；訪客最高步數只有 Windows／Android App 會保存在本機。";
     } else if (!boardState.rankOn) {
       note.textContent = "個人最佳已連接 MiniHub 雲端；目前依照帳戶隱私設定，不公開加入排行榜。";
     } else {
-      note.textContent = "個人最佳與排行榜皆由 MiniHub 雲端管理；本遊戲不會在本機保存分數。";
+      note.textContent = "個人最佳與排行榜皆由 MiniHub 雲端管理。";
     }
   }
 
@@ -1044,16 +1103,18 @@
     window.scrollTo(0, 0);
   }
 
-  function chooseMode(modeId) {
+  async function chooseMode(modeId) {
     if (!Object.prototype.hasOwnProperty.call(MODES, modeId)) {
       return;
     }
 
     if (!isModeUnlocked(modeId)) {
-      if (!purchase(MODES[modeId].name, ITEM_PRICE)) {
+      if (!(await purchase(MODES[modeId].name, ITEM_PRICE))) {
         return;
       }
       state.unlockedModes.push(modeId);
+      state.selectedMode = modeId;
+      saveState(true);
     }
     state.selectedMode = modeId;
     saveState();
@@ -1065,16 +1126,18 @@
     showToast(`已選擇「${MODES[modeId].name}」。`);
   }
 
-  function chooseTheme(themeId) {
+  async function chooseTheme(themeId) {
     if (!Object.prototype.hasOwnProperty.call(THEMES, themeId)) {
       return;
     }
 
     if (!isThemeUnlocked(themeId)) {
-      if (!purchase(THEMES[themeId].name, ITEM_PRICE)) {
+      if (!(await purchase(THEMES[themeId].name, ITEM_PRICE))) {
         return;
       }
       state.unlockedThemes.push(themeId);
+      state.selectedTheme = themeId;
+      saveState(true);
     }
     state.selectedTheme = themeId;
     saveState();
@@ -1086,35 +1149,56 @@
     showToast(`已選擇「${THEMES[themeId].name}」主題。`);
   }
 
-  // 兌換流程共用：確認 → 扣點。成功回傳 true，呼叫端再把項目加入已解鎖清單。
-  function purchase(name, price) {
+  // 兌換流程共用：確認 → 扣 M 點。成功回傳 true，呼叫端再把項目加入已解鎖清單並存雲端。
+  let purchasing = false;
+  async function purchase(name, price) {
+    if (purchasing) return false;
+    sound.click();
+    if (!myUid()) {
+      showToast("登入 MiniHub 後，才能用 M 點兌換。");
+      return false;
+    }
+    if (!cloudReady()) {
+      showToast("雲端存檔還在讀取，請稍後再試。");
+      return false;
+    }
     if (wallet.balance() + 1e-9 < price) {
-      sound.click();
       showToast(`M 點不足：兌換「${name}」需要 ${price} M 點，目前只有 ${formatPoints(wallet.balance())} M 點。`);
       return false;
     }
     if (!window.confirm(`要用 ${price} M 點兌換「${name}」嗎？\n目前餘額：${formatPoints(wallet.balance())} M 點`)) {
       return false;
     }
-    if (!wallet.spend(price)) {
-      return false;
+    purchasing = true;
+    try {
+      const result = await wallet.spend(price);
+      if (!result || !result.ok) {
+        const code = result && result.code;
+        showToast(code === "not-enough-m" ? "M 點不足，無法兌換。"
+          : code === "not-signed-in" ? "登入 MiniHub 後，才能用 M 點兌換。"
+          : "兌換失敗，請稍後再試。");
+        return false;
+      }
+    } finally {
+      purchasing = false;
     }
+    renderHUD();
     showToast(`已兌換「${name}」！剩餘 ${formatPoints(wallet.balance())} M 點。`);
     return true;
   }
 
-  function unlockCharacter(character) {
-    if (!purchase(character.name, CHARACTER_PRICE)) {
+  async function unlockCharacter(character) {
+    if (!(await purchase(character.name, CHARACTER_PRICE))) {
       return false;
     }
     state.unlockedCharacters.push(character.id);
-    saveState();
+    saveState(true);
     return true;
   }
 
-  function chooseCharacter(characterId) {
+  async function chooseCharacter(characterId) {
     const character = getCharacter(characterId);
-    if (!isCharacterUnlocked(character.id) && !unlockCharacter(character)) {
+    if (!isCharacterUnlocked(character.id) && !(await unlockCharacter(character))) {
       return;
     }
     state.selectedCharacter = character.id;
@@ -1227,7 +1311,7 @@
     elements.pauseOverlay.hidden = true;
     elements.pauseButton.disabled = true;
     const previousBest = getBestScore();
-    const canRecordCloudBest = hub.boardState.logged;
+    const canRecordCloudBest = hub.boardState.logged || (!!MH && MH.env && MH.env.persist === true);
     saveSessionScore();
 
     let info = END_REASONS[reason] || END_REASONS.car;
@@ -6132,6 +6216,9 @@
     if (typing) {
       return;
     }
+    if (MH && !MH.kbdOn()) {   // 大廳關閉「允許鍵盤」
+      return;
+    }
 
     if (event.key === "Escape") {
       if (dockOpen) {
@@ -6179,6 +6266,7 @@
     stopGameBoard();
     stopLobbyDemo();
     if (state.activeSession) submitScore(state.sessionScore);
+    if (cloud) cloud.flush();
     if (typeof hub.unsubscribe === "function") {
       try { hub.unsubscribe(); } catch { /* 離開頁面時忽略取消監聽的錯誤。 */ }
     }
@@ -6195,7 +6283,6 @@
     applyAudioPreferences();
     renderAll();
     showView("home");
-    claimDailyPoints();
     renderHUD();
 
     document.addEventListener("click", handleClick);
@@ -6204,8 +6291,12 @@
       // 滑鼠：按下就前進。手機／觸控：點一下前進，左右滑動（或按 ◀ ▶）左右移動。
       const SWIPE_STEP = 34;
       let touch = null;
+      const touchAllowed = event => event.pointerType === "mouse" || !MH || MH.touchOn();   // 大廳關閉「允許觸控」
       elements.gameCanvas.addEventListener("pointerdown", event => {
         event.preventDefault();
+        if (!touchAllowed(event)) {
+          return;
+        }
         if (event.pointerType === "mouse") {
           movePlayer(0, true);
           return;
@@ -6238,6 +6329,9 @@
       document.querySelectorAll("[data-move]").forEach(button => {
         button.addEventListener("pointerdown", event => {
           event.preventDefault();
+          if (!touchAllowed(event)) {
+            return;
+          }
           movePlayer(Number(button.dataset.move), false);
         });
       });
