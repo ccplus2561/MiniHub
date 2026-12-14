@@ -536,7 +536,7 @@
   function midItems() {
     const v = document.body.dataset.view, P = ".pane.active ";
     let list = [];
-    if (v === "home") list = $$("#homeGo, #perkOpen, #dlOpen");
+    if (v === "home") list = $$("#homeGo, #perkOpen, #dlOpen, #joinOpen");
     else if (v === "library") list = $$("#chips .chip, #libraryRow .card, #playBtn");
     else if (v === "about") list = $$("#view-about .legal-tab");
     else if (v === "settings") list = $$(".set-item, " + P + ".switch, " + P + ".range, " + P + ".seg button, " + P + ".radio-card, " + P + ".row-btn, " + P + ".btn-primary");
@@ -637,6 +637,7 @@
     if (!$("#noticeModal").hidden) { if (e.key === "Escape" || e.key === "Enter") { closeModal("noticeModal"); e.preventDefault(); } return; }
     if (!$("#helpModal").hidden) { if (e.key === "Escape") closeModal("helpModal"); return; }
     if (!$("#perkModal").hidden) { if (e.key === "Escape") closeModal("perkModal"); return; }
+    if (!$("#joinModal").hidden) { if (e.key === "Escape") closeModal("joinModal"); else if (e.key === "Enter") { e.preventDefault(); $("#joinGo").click(); } return; }
     if (!$("#downloadModal").hidden) { if (e.key === "Escape") closeModal("downloadModal"); return; }
     if (!$("#checkinModal").hidden) {
       if (e.key === "Escape") closeModal("checkinModal");
@@ -875,7 +876,7 @@
     // 已在 App 內（Android WebView / Electron / 已安裝的 PWA）就不用再顯示下載入口
     const inApp = (window.MiniHubEnv && MiniHubEnv.isApp) || /; wv\)|Electron\//i.test(ua) || !!window.MiniHubApp ||
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
-    if (inApp) { btn.hidden = true; return; }
+    if (inApp) { btn.hidden = true; return; }   // App 內沒有下載入口（「貼上邀請連結」另外處理，App 內也保留）
     const SRC = "https://ccplus2561.github.io/updates/minihub/";
     const PLAT = { windows: "Windows", android: "Android" };
     const mine = /Android/i.test(ua) ? "android" : (/Windows/i.test(ua) ? "windows" : "");
@@ -913,9 +914,47 @@
       const first = $(".dl-card:not(.is-off)", modal) || $(".dl-card", modal);
       if (first) setTimeout(() => first.focus(), 60);
     });
+    // QR Code 分享：隨選載入 qrcode.js / invite.js，產生首頁網址的 QR（點圖可放大）
+    const SITE = "https://ccplus2561.github.io/MiniHub/";
+    const qrBtn = $("#dlQr");
+    function loadJs(u) {
+      return new Promise((ok, no) => {
+        const s = document.createElement("script"); s.src = u + "?v=" + (window.MH_VER || "1");
+        s.onload = ok; s.onerror = () => { s.remove(); no(); }; document.body.appendChild(s);
+      });
+    }
+    let qrLib = null;
+    function ensureQr() {
+      if (window.MiniHubInvite && typeof qrcode === "function") return Promise.resolve();
+      if (!qrLib) qrLib = loadJs("js/qrcode.js").then(() => loadJs("js/invite.js")).catch(e => { qrLib = null; throw e; });
+      return qrLib;
+    }
+    if (qrBtn) qrBtn.addEventListener("click", () => {
+      sfx("confirm");
+      ensureQr().then(() => MiniHubInvite.share({
+        title: "分享 MiniHub", url: SITE, name: "MiniHub 小遊戲大集合",
+        tip: "朋友用手機相機或 LINE 掃描就能直接打開。點 QR Code 可放大，方便對準掃描。"
+      })).catch(() => toast("QR Code 載入失敗，請檢查網路後再試。"));
+    });
     // 手機版預設把「適用於此裝置」排在最前面
     if (mine === "android") { const l = $("#dlList"), a = $('[data-dl="android"]', l); if (a) l.prepend(a); }
     paint();
+  })();
+  /* ---------- 貼上邀請連結：Android App / 電腦版沒辦法掃 QR 時的替代方式 ---------- */
+  (function () {
+    const open = $("#joinOpen"), go = $("#joinGo"), input = $("#joinInput"), err = $("#joinErr");
+    if (!open || !go || !input) return;
+    const fail = msg => { err.textContent = msg; err.hidden = false; sfx("deny"); };
+    open.addEventListener("click", () => { sfx("confirm"); input.value = ""; err.hidden = true; openModal("joinModal"); });
+    input.addEventListener("input", () => { err.hidden = true; });
+    go.addEventListener("click", () => {
+      const t = input.value.trim();
+      const g0 = t.match(/play=([\w-]+)/), r0 = t.match(/room=(\d{6})(?!\d)/);
+      if (!g0 || !r0) return fail("看不到邀請資訊，請貼上完整的邀請連結。");
+      const g = games.find(x => x.id === g0[1]);
+      if (!g || !g.joinPath) return fail("這個遊戲不支援房間邀請。");
+      sfx("confirm"); closeModal("joinModal"); startInvite(g, r0[1]);
+    });
   })();
   $("#perkLogin").addEventListener("click", () => { sfx("confirm"); closeModal("perkModal"); $("#loginBtn").click(); });   // 福利視窗內直接前往登入
   /* 長按登入方式（或按 H）→ 只顯示該方式的說明 */
