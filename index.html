@@ -81,7 +81,7 @@
     }
     if (store) store.removeItem(KEY);
 
-    var VER = "20261215b";   // ← 每次更新網站時修改（日期 + 當天流水字母）
+    var VER = "20261215c";   // ← 每次更新網站時修改（日期 + 當天流水字母）
     window.MH_VER = VER;   // 供 app.js 隨選載入 qrcode.js / invite.js 使用
     var CSS = "css/style.css";
     var JS = ["js/env.js", "js/protect.js", "js/guard.js", "js/games.js", "js/sfx.js", "js/notice.js", "js/app.js", "js/settings.js", "js/idle-pause.js", "js/remote.js", "js/checkin.js"];
@@ -186,14 +186,16 @@
             <span class="hw-perk-t">登入福利</span>
             <i class="hw-perk-sp s1"></i><i class="hw-perk-sp s2"></i><i class="hw-perk-sp s3"></i>
           </button>
-          <button class="hw-dl" id="dlOpen" type="button" aria-haspopup="dialog">
-            <span class="hw-dl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
-            <span class="hw-dl-t">下載 App</span>
-          </button>
-          <button class="hw-join" id="joinOpen" type="button" aria-haspopup="dialog">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
-            <span>貼上邀請連結</span>
-          </button>
+          <div class="hw-links">
+            <button class="hw-dl" id="dlOpen" type="button" aria-haspopup="dialog">
+              <span class="hw-dl-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
+              <span class="hw-dl-t">下載 App</span>
+            </button>
+            <button class="hw-join" id="joinOpen" type="button" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+              <span>貼上邀請連結</span>
+            </button>
+          </div>
           </div>
         </div>
       </section>

@@ -2114,15 +2114,15 @@ body[data-ci="guest"] .ci-bonus { opacity: .75; }
 
 
 /* ---------- 首頁：下載 App 按鈕與視窗（Windows / Android） ---------- */
-.hw-dl { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px 0 16px; border-radius: 10px; font-size: 20px; font-weight: 800; color: #d9f0ff; cursor: pointer;
-  background: rgba(26, 159, 255, .12); border: 1.5px solid rgba(102, 192, 244, .55); backdrop-filter: blur(6px);
-  transition: transform .22s var(--ease), background .22s, box-shadow .22s; }
-.hw-dl-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(102, 192, 244, .18); box-shadow: inset 0 0 0 1px rgba(102, 192, 244, .35); }
-.hw-dl svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.hw-dl:hover, .hw-dl:focus-visible { transform: translateY(-2px); background: rgba(26, 159, 255, .24); box-shadow: 0 10px 24px rgba(26, 159, 255, .3); outline: 0; }
-.hw-dl:active { transform: scale(.97); }
+/* 次要入口：兩顆主按鈕下方的文字連結，避免首頁一排塞四顆按鈕 */
+.hw-links { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.hw-dl, .hw-join { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--text-2); cursor: pointer; transition: color .2s, background .2s; }
+.hw-dl-ico { display: grid; place-items: center; }
+.hw-dl svg, .hw-join svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hw-dl:hover, .hw-dl:focus-visible, .hw-join:hover, .hw-join:focus-visible { color: #fff; background: rgba(255, 255, 255, .1); outline: 0; }
 .hw-dl[hidden] { display: none; }
-body.m .hw-dl { flex: 1 1 100%; justify-content: center; height: 48px; font-size: 17px; padding: 0 12px; }
+body.m .hw-links { justify-content: center; }
+body.m .hw-dl, body.m .hw-join { height: 44px; margin-left: 0; }
 
 #downloadModal .fx-box { width: min(540px, 100%); max-height: min(720px, calc(100dvh - 32px)); }
 .dl-box { width: min(540px, 100%); background: linear-gradient(180deg, #243247 0%, #19263a 55%, #131e2c 100%); }
@@ -2165,7 +2165,7 @@ body.m #downloadModal .ann-top h3 { font-size: 20px; }
 body.m #downloadModal .dl-copy b { display: flex; flex-direction: column; align-items: flex-start; }
 body.m #downloadModal .dl-card.is-rec .dl-copy b::after { margin: 4px 0 0; padding: 1px 8px; font-size: 11px; white-space: nowrap; vertical-align: baseline; }
 body.m .dl-ver { display: none; }
-body.no-anim .hw-dl, body.no-anim .dl-card { transition: none; }
+body.no-anim .hw-dl, body.no-anim .hw-join, body.no-anim .dl-card { transition: none; }
 
 /* ---------- 首頁：QR Code 分享卡、貼上邀請連結 ---------- */
 .dl-card.dl-qr { width: 100%; text-align: left; font: inherit; color: inherit; border-color: rgba(143, 210, 58, .45); }
@@ -2174,12 +2174,6 @@ body.no-anim .hw-dl, body.no-anim .dl-card { transition: none; }
 .dl-card.dl-qr .dl-go { background: linear-gradient(180deg, #a7e04a, #6fae1d); box-shadow: 0 4px 14px rgba(143, 210, 58, .35); }
 .dl-card.dl-qr .dl-copy small { white-space: normal; }
 @media (max-width: 560px) { #downloadModal .dl-qr .dl-copy small { white-space: normal; } }
-.hw-join { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 56px; padding: 0 20px; border-radius: 10px; font: inherit; font-size: 18px; font-weight: 700; color: var(--text-2, #cfd8c8); cursor: pointer;
-  background: rgba(255, 255, 255, .06); border: 1.5px solid rgba(255, 255, 255, .22); transition: transform .22s var(--ease), background .22s; }
-.hw-join svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.hw-join:hover, .hw-join:focus-visible { transform: translateY(-2px); background: rgba(255, 255, 255, .13); outline: 0; }
-body.m .hw-join { flex: 1 1 100%; height: 44px; font-size: 16px; }
-body.no-anim .hw-join { transition: none; }
 #joinModal .field { margin: 0 0 8px; }
 .join-err { margin: 0 0 12px; font-size: 14px; color: #ff8d8d; }
 .join-err[hidden] { display: none; }
