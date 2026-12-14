@@ -1069,14 +1069,7 @@
     const rolePick = event.target.closest("[data-role-pick]");
 
     if (rolePick) {
-      const code = state.pendingRoomCode;
-      closeModal(false);
-      if (!code) {
-        showToast("找不到房間，請重新選擇房間。", "error");
-        sound.error();
-        return;
-      }
-      joinRoom(code, undefined, rolePick.dataset.rolePick);
+      pickRole(rolePick.dataset.rolePick);
       return;
     }
 
@@ -1084,6 +1077,49 @@
 
     if (event.target === dom.modalBackdrop) {
       closeModal();
+    }
+  }
+
+  // 點「我是玩家 / 觀摩」：視窗保持開著並顯示「進入中…」，不再先關掉視窗讓人以為沒反應而重複點擊；
+  // 成功會進入房間，需要密碼會換成密碼視窗，其他失敗才關掉並顯示原因
+  let rolePicking = false;
+  async function pickRole(role) {
+    if (rolePicking) {
+      return;
+    }
+
+    const code = state.pendingRoomCode;
+
+    if (!code) {
+      closeModal(false);
+      showToast("找不到房間，請重新選擇房間。", "error");
+      sound.error();
+      return;
+    }
+
+    rolePicking = true;
+    const buttons = Array.from(dom.roleModal.querySelectorAll("[data-role-pick]"));
+    const labels = buttons.map(button => button.innerHTML);
+    buttons.forEach(button => { button.disabled = true; });
+    const picked = buttons.find(button => button.dataset.rolePick === role);
+
+    if (picked) {
+      picked.textContent = "進入中…";
+    }
+
+    try {
+      for (let wait = 0; state.busy && wait < 40; wait += 1) {
+        await new Promise(resolve => setTimeout(resolve, 150));   // 別的動作還沒結束：稍等，不要吞掉這次點擊
+      }
+
+      await joinRoom(code, undefined, role);
+    } finally {
+      buttons.forEach((button, index) => { button.innerHTML = labels[index]; button.disabled = false; });
+      rolePicking = false;
+
+      if (state.activeModal === "role") {
+        closeModal(false);   // 失敗（已滿、已開始、連線錯誤…）：原因已用提示顯示，關掉選擇視窗
+      }
     }
   }
 
