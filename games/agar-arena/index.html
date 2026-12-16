@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071421">
+  <meta name="description" content="Agar Arena — 吞噬、成長，在競技場中生存下去。">
+  <title>Agar Arena</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="lobby" class="lobby">
+    <canvas id="lobbyCanvas" class="lobby-canvas" aria-hidden="true"></canvas>
+
+    <button id="lobbySoundToggle" class="sound-button lobby-sound" data-audio="sfx" type="button" aria-pressed="true" title="切換音效">
+      <span class="sound-icon" aria-hidden="true">♪</span><span class="sound-label">音效開</span>
+    </button>
+
+    <div class="lobby-shell">
+      <section class="hero" aria-labelledby="gameTitle">
+        <h1 id="gameTitle" class="hero-title">細胞<em>吞食</em></h1>
+
+        <button id="skinPickerButton" class="cell-stage" type="button" aria-haspopup="dialog" aria-controls="skinModal" aria-label="更換細胞樣式">
+          <span class="stage-ring" aria-hidden="true"></span>
+          <span id="selectedSkinIcon" class="stage-cell" aria-hidden="true"></span>
+          <span class="stage-label"><b id="selectedSkinName">薄荷綠</b></span>
+          <span class="stage-change">更換細胞 ↻</span>
+        </button>
+      </section>
+
+      <section class="panel" aria-label="開始設定">
+        <div class="field">
+          <label for="nickname">名稱</label>
+          <input id="nickname" type="text" maxlength="16" value="Player" placeholder="輸入暱稱" autocomplete="nickname">
+        </div>
+
+        <div class="field mode-group">
+          <span class="field-title">模式</span>
+          <div class="mode-options" role="group" aria-label="選擇遊戲模式">
+            <button class="mode-option is-selected" type="button" data-mode="practice" aria-pressed="true">
+              <span class="mode-icon" aria-hidden="true">◎</span>
+              <span class="mode-copy"><b>練習場</b></span>
+              <span class="mode-check" aria-hidden="true">✓</span>
+            </button>
+            <button class="mode-option" type="button" data-mode="multiplayer" disabled aria-disabled="true">
+              <span class="mode-icon" aria-hidden="true">⌁</span>
+              <span class="mode-copy"><b>多人場</b></span>
+              <span class="mode-lock" aria-hidden="true">🔒</span>
+            </button>
+          </div>
+
+          <div id="difficultyGroup" class="difficulty-group" aria-label="電腦難度">
+            <span class="field-title">難度</span>
+            <div class="difficulty-options" role="group" aria-label="選擇電腦難度">
+              <button class="difficulty-option" type="button" data-difficulty="easy" aria-pressed="false">簡單</button>
+              <button class="difficulty-option is-selected" type="button" data-difficulty="normal" aria-pressed="true">普通</button>
+              <button class="difficulty-option" type="button" data-difficulty="advanced" aria-pressed="false">進階</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="playButton" class="play-button" type="button">
+          <span>開始遊戲</span><span class="play-arrow" aria-hidden="true">→</span>
+        </button>
+
+        <div class="controls-row" aria-label="操作方式">
+          <div><span class="key-icon" aria-hidden="true">⌖</span><b>移動</b></div>
+          <div><kbd>SPACE / Q</kbd><b>分裂</b></div>
+          <div><kbd>W / E</kbd><b>吐出</b></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <main id="gameScreen" class="game-screen" hidden>
+    <canvas id="gameCanvas" aria-label="Agar Arena 遊戲場地"></canvas>
+
+    <header class="game-topbar">
+      <button id="exitButton" class="hud-button back-button" type="button" aria-label="離開遊戲">← <span>離開</span></button>
+      <div class="hud-score" aria-live="polite">
+        <span class="score-label">質量 / <span id="goalValue">4,500</span></span>
+        <strong id="massValue">400</strong>
+      </div>
+      <div class="hud-time"><span>生存</span><strong id="timeValue">00:00</strong></div>
+      <div class="hud-mode" id="gameModeValue">練習場</div>
+      <button id="sfxToggle" class="hud-button sound-button" data-audio="sfx" type="button" aria-pressed="true" title="切換音效">
+        <span class="sound-icon" aria-hidden="true">♪</span><span class="sound-label">音效開</span>
+      </button>
+      <button id="pauseButton" class="hud-button pause-button" type="button" aria-label="暫停">Ⅱ</button>
+    </header>
+
+    <aside class="leaderboard hud-panel" aria-label="目前排名">
+      <div class="leaderboard-title">競技場排名</div>
+      <ol id="leaderboardList" class="leaderboard-list"></ol>
+    </aside>
+
+    <div class="bottom-hint"><span class="hint-dot"></span> 吃小的，躲大的</div>
+
+    <div class="touch-controls" aria-label="觸控操作">
+      <button id="ejectButton" class="action-button eject-button" type="button"><b>W</b><span>吐出</span></button>
+      <button id="splitButton" class="action-button split-button" type="button"><b>分裂</b><span>SPACE</span></button>
+    </div>
+
+    <section id="pauseOverlay" class="overlay" hidden aria-labelledby="pauseTitle">
+      <div class="dialog-card">
+        <span class="dialog-eyebrow">PAUSED</span>
+        <h2 id="pauseTitle">暫停中</h2>
+        <button id="resumeButton" class="play-button" type="button"><span>繼續遊戲</span><span>→</span></button>
+        <button id="pauseExitButton" class="secondary-button" type="button">回到大廳</button>
+      </div>
+    </section>
+
+    <section id="resultOverlay" class="overlay" hidden aria-labelledby="resultTitle">
+      <div class="dialog-card">
+        <span id="resultEyebrow" class="dialog-eyebrow">ROUND OVER</span>
+        <h2 id="resultTitle">遊戲結束</h2>
+        <p id="resultLabel">最高質量</p>
+        <strong id="finalScore" class="final-score">400</strong>
+        <p id="bestMessage" class="best-message"></p>
+        <button id="restartButton" class="play-button" type="button"><span>再玩一次</span><span>→</span></button>
+        <button id="resultExitButton" class="secondary-button" type="button">回到大廳</button>
+      </div>
+    </section>
+  </main>
+
+
+  <section id="skinModal" class="skin-modal" hidden role="dialog" aria-modal="true" aria-labelledby="skinModalTitle">
+    <div class="skin-modal-panel">
+      <header class="skin-modal-header">
+        <div>
+          <h2 id="skinModalTitle">選擇細胞</h2>
+        </div>
+        <button id="closeSkinModal" class="skin-modal-close" type="button" aria-label="關閉細胞樣式視窗">×</button>
+      </header>
+      <div class="skin-modal-current" aria-live="polite">
+        <span id="modalSelectedSkinIcon" class="skin-current-icon" aria-hidden="true"></span>
+        <span><b id="modalSelectedSkinName">薄荷綠</b></span>
+      </div>
+      <div id="skinCatalog" class="skin-catalog" aria-label="所有細胞樣式分類"></div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- MiniHub 共用 SDK：併入 MiniHub 後生效；單獨開啟時找不到檔案不影響遊戲 -->
+  <script src="../../js/minihub-sdk.js"></script>
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

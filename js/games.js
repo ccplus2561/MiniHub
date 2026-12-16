@@ -33,6 +33,13 @@ window.GAMES = [
     tags: { single: true, multi: false, desktop: true, kbd: true, mobileP: true, touch: true, score: true, cloud: false }
   },
   {
+    id: "agar-arena", title: "細胞吞食", category: "街機", emoji: "🟢", icon: "icons/agar-arena.svg",
+    colors: ["#29bce1", "#071421"], path: "games/agar-arena/index.html",
+    desc: "操控小細胞吞噬更小的對手、越長越大，在競技場中生存下去！\n規則：吃小的、躲大的；質量達標即獲勝，被更大的細胞吞掉即結束。練習場可選簡單／普通／進階電腦對手，並可更換細胞樣式。\n操作：滑鼠移動、SPACE／Q 分裂、W／E 吐出質量；手機使用畫面按鍵。",
+    how: "", featured: false, music: false,
+    tags: { single: true, multi: false, desktop: true, kbd: true, mobileP: true, touch: true, score: false, cloud: false }
+  },
+  {
     id: "puzzle", title: "2048", category: "益智", emoji: "🧩", icon: "icons/puzzle.svg",
     colors: ["#5b4bd6", "#2a2178"], path: "games/puzzle/index.html",
     desc: "合併相同數字，湊出 2048！\n規則：相同數字相鄰就合併成兩倍，棋盤全滿且無法合併即結束；可用分數買道具，登入後也可改用 M 點（清除 1 M、交換 0.5 M、復原 0.5 M）。\n操作：方向鍵／WASD，或滑動畫面。",
