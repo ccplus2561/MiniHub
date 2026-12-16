@@ -120,7 +120,6 @@
     lobbyCanvas: $("lobbyCanvas"),
     playButton: $("playButton"),
     playButtonLabel: $("playButtonLabel"),
-    mpLoginNote: $("mpLoginNote"),
     skinPickerButton: $("skinPickerButton"),
     selectedSkinIcon: $("selectedSkinIcon"),
     selectedSkinName: $("selectedSkinName"),
@@ -130,7 +129,6 @@
     modalSelectedSkinName: $("modalSelectedSkinName"),
     skinCatalog: $("skinCatalog"),
     skinCategoryTabs: [...document.querySelectorAll("[data-skin-category], [data-skin-tab]")],
-    modeOptions: [...document.querySelectorAll(".mode-option")],
     difficultyGroup: $("difficultyGroup"),
     difficultyDescription: $("difficultyDescription"),
     difficultyOptions: [...document.querySelectorAll(".difficulty-option")],
@@ -363,11 +361,6 @@
   }
 
   function requestStart() {
-    // 多人場：登入後進入多人大廳（介面在 mp-ui.js）；不走單機的開始流程
-    if (state.gameMode === "multiplayer") {
-      if (window.AgarMP) window.AgarMP.open();
-      return;
-    }
     if (!MH) return startGame();
     if (starting) return;
     starting = true;
@@ -803,16 +796,6 @@
   }
 
   function updateModeSelection() {
-    dom.modeOptions.forEach(button => {
-      const selected = button.dataset.mode === state.gameMode;
-      button.classList.toggle("is-selected", selected);
-      button.setAttribute("aria-pressed", String(selected));
-    });
-    if (dom.difficultyGroup) dom.difficultyGroup.hidden = state.gameMode !== "practice";
-    // 多人場：按鈕改成進入多人大廳，未登入時提示需要登入
-    const multi = state.gameMode === "multiplayer";
-    if (dom.playButtonLabel) dom.playButtonLabel.textContent = multi ? "進入多人大廳" : "開始遊戲";
-    if (dom.mpLoginNote) dom.mpLoginNote.hidden = !(multi && !(window.AgarGate && window.AgarGate.isLoggedIn()));
     updateDifficultySelection();
   }
 
@@ -1053,10 +1036,6 @@
   }
 
   function startGame() {
-    if (state.gameMode !== "practice") {
-      showToast("多人場未開放");
-      return;
-    }
     state.playerName = getPlayerName();
     saveProfile();
     createGameWorld();
@@ -1078,7 +1057,7 @@
 
     resizeCanvas();
     dom.goalValue.textContent = CONFIG.winMass.toLocaleString("en-US");
-    dom.gameModeValue.textContent = state.gameMode === "practice" ? `練習場・${getDifficultySettings().name}` : "多人場";
+    dom.gameModeValue.textContent = `練習場・${getDifficultySettings().name}`;
     state.pointer.sx = state.canvasWidth / 2;
     state.pointer.sy = state.canvasHeight / 2;
     updateHUD(true);
@@ -2905,21 +2884,6 @@
       });
     }
 
-    dom.modeOptions.forEach(button => {
-      button.addEventListener("click", () => {
-        if (button.disabled) return;
-        state.gameMode = button.dataset.mode;
-        updateModeSelection();
-        // 多人場需要登入：未登入先跳出登入提示，取消就回到練習場
-        if (state.gameMode === "multiplayer" && window.AgarGate) {
-          window.AgarGate.require({
-            onLogin: updateModeSelection,
-            onCancel: () => { state.gameMode = "practice"; updateModeSelection(); }
-          });
-        }
-      });
-    });
-
     dom.difficultyOptions.forEach(button => {
       button.addEventListener("click", () => {
         if (!DIFFICULTIES[button.dataset.difficulty]) return;
@@ -2950,12 +2914,6 @@
       if (event.pointerType === "touch") event.preventDefault();
     });
     dom.canvas.addEventListener("contextmenu", event => event.preventDefault());
-
-    // 多人場畫面通知：登入提示按了取消 / 中途登出 → 回到練習場
-    document.addEventListener("agar:mp-exit", () => {
-      state.gameMode = "practice";
-      updateModeSelection();
-    });
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);

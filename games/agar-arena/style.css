@@ -231,7 +231,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
 .mode-check { color: var(--mint); font-size: 22px; font-weight: 900; }
 .mode-lock { font-size: 18px; }
 
-.difficulty-group { margin-top: 20px; }
+.difficulty-group { margin-top: 0; }
 .difficulty-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .difficulty-option {
   min-width: 0;
