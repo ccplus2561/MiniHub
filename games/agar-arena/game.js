@@ -1063,6 +1063,7 @@
     updateHUD(true);
     updateSoundControls();
     sound.click();
+    sound.musicStart();
     showToast(`達 ${CONFIG.winMass.toLocaleString("en-US")} 並登頂後，仍可繼續遊玩`);
   }
 
@@ -1100,8 +1101,8 @@
     dom.pauseOverlay.hidden = !state.paused;
     dom.pauseButton.textContent = state.paused ? "▶" : "Ⅱ";
 
-    if (state.paused) sound.click();
-    else state.lastFrameAt = 0;
+    if (state.paused) { sound.click(); sound.musicStop(); }
+    else { state.lastFrameAt = 0; sound.musicStart(); }
   }
 
   function getRunScore() {
@@ -1115,6 +1116,7 @@
     state.paused = false;
     state.ended = true;
     state.won = won;
+    sound.musicStop();
 
     const score = getRunScore();
     const newRecord = saveBestScore(score);
@@ -1136,6 +1138,7 @@
   }
 
   function exitToLobby() {
+    sound.musicStop();
     if (state.gameActive || state.runBestMass > 0) {
       submitHubScore(getRunScore());
     }
