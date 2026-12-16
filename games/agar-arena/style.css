@@ -91,7 +91,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
   animation: cardEntrance .55s var(--ease-spring) both;
 }
 
-.lobby-sound { position: fixed; z-index: 3; top: max(18px, env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); }
 
 /* 左：品牌與細胞舞台 */
 .hero { display: flex; flex-direction: column; align-items: center; text-align: center; }
@@ -302,28 +301,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
 }
 .key-icon { font-size: 22px; }
 
-/* 音效按鈕 */
-.sound-button {
-  min-height: 44px;
-  padding: 0 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(5, 18, 29, .55);
-  color: #b1cad3;
-  cursor: pointer;
-  font-size: 17px;
-  font-weight: 700;
-  backdrop-filter: blur(8px);
-  transition: border-color .2s ease, color .2s ease, background .2s ease, transform .18s var(--ease-spring);
-}
-.sound-button:hover { border-color: var(--line-strong); color: var(--mint); background: rgba(15, 46, 52, .65); transform: translateY(-1px); }
-.sound-button:active { transform: translateY(0); }
-.sound-button[aria-pressed="false"] { color: #718694; }
-.sound-icon { font-size: 20px; line-height: 1; }
 .skin-current-icon { width: 48px; height: 48px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; overflow: hidden; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
 
 /* 細胞外觀彈窗（已移除紅框標題並縮窄整體寬度） */
@@ -578,7 +555,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
   font-weight: 800;
   white-space: nowrap;
 }
-.game-topbar .sound-button { min-height: 60px; margin-left: 0; border-radius: 11px; }
 .pause-button { width: 60px; padding: 0; font-size: 22px; }
 
 .hud-panel {
@@ -741,8 +717,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
   .hud-time { min-width: 80px; }
   .hud-score strong { font-size: 24px; }
   .hud-time strong { font-size: 19px; }
-  .game-topbar .sound-button { width: 52px; min-height: 52px; padding: 0; }
-  .game-topbar .sound-label { display: none; }
   .hud-mode { display: none; }
   .pause-button { width: 52px; }
   .leaderboard { top: 70px; width: 188px; }
@@ -768,3 +742,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
   font-size: 11px;
   font-weight: 900;
 }
+
+/* M 點餘額與兌換確認 */
+.skin-balance { margin-left: auto; color: #ffd978; font-size: 18px; font-weight: 800; }
+.buy-overlay { position: fixed; z-index: 60; }
+.buy-overlay p { margin: 12px 0 20px; font-size: 18px; line-height: 1.7; }

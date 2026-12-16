@@ -13,10 +13,6 @@
   <main id="lobby" class="lobby">
     <canvas id="lobbyCanvas" class="lobby-canvas" aria-hidden="true"></canvas>
 
-    <button id="lobbySoundToggle" class="sound-button lobby-sound" data-audio="sfx" type="button" aria-pressed="true" title="切換音效">
-      <span class="sound-icon" aria-hidden="true">♪</span><span class="sound-label">音效開</span>
-    </button>
-
     <div class="lobby-shell">
       <section class="hero" aria-labelledby="gameTitle">
         <h1 id="gameTitle" class="hero-title">細胞<em>吞食</em></h1>
@@ -30,11 +26,6 @@
       </section>
 
       <section class="panel" aria-label="開始設定">
-        <div class="field">
-          <label for="nickname">名稱</label>
-          <input id="nickname" type="text" maxlength="16" value="Player" placeholder="輸入暱稱" autocomplete="nickname">
-        </div>
-
         <div class="field mode-group">
           <span class="field-title">模式</span>
           <div class="mode-options" role="group" aria-label="選擇遊戲模式">
@@ -84,9 +75,6 @@
       </div>
       <div class="hud-time"><span>生存</span><strong id="timeValue">00:00</strong></div>
       <div class="hud-mode" id="gameModeValue">練習場</div>
-      <button id="sfxToggle" class="hud-button sound-button" data-audio="sfx" type="button" aria-pressed="true" title="切換音效">
-        <span class="sound-icon" aria-hidden="true">♪</span><span class="sound-label">音效開</span>
-      </button>
       <button id="pauseButton" class="hud-button pause-button" type="button" aria-label="暫停">Ⅱ</button>
     </header>
 
@@ -136,8 +124,18 @@
       <div class="skin-modal-current" aria-live="polite">
         <span id="modalSelectedSkinIcon" class="skin-current-icon" aria-hidden="true"></span>
         <span><b id="modalSelectedSkinName">薄荷綠</b></span>
+        <span id="mBalance" class="skin-balance"></span>
       </div>
       <div id="skinCatalog" class="skin-catalog" aria-label="所有細胞樣式分類"></div>
+    </div>
+  </section>
+
+  <section id="buyOverlay" class="overlay buy-overlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="buyTitle" aria-describedby="buyDesc">
+    <div class="dialog-card">
+      <h2 id="buyTitle">確認兌換</h2>
+      <p id="buyDesc"></p>
+      <button id="buyOk" class="play-button" type="button"><span>確認兌換</span><span>→</span></button>
+      <button id="buyCancel" class="secondary-button" type="button">取消</button>
     </div>
   </section>
 
@@ -145,6 +143,7 @@
 
   <!-- MiniHub 共用 SDK：併入 MiniHub 後生效；單獨開啟時找不到檔案不影響遊戲 -->
   <script src="../../js/minihub-sdk.js"></script>
+  <script src="../../js/notice.js"></script>
   <script src="audio.js"></script>
   <script src="game.js"></script>
 </body>

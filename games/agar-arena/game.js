@@ -118,7 +118,6 @@
     gameScreen: $("gameScreen"),
     canvas: $("gameCanvas"),
     lobbyCanvas: $("lobbyCanvas"),
-    nickname: $("nickname"),
     playButton: $("playButton"),
     skinPickerButton: $("skinPickerButton"),
     selectedSkinIcon: $("selectedSkinIcon"),
@@ -134,7 +133,6 @@
     difficultyDescription: $("difficultyDescription"),
     difficultyOptions: [...document.querySelectorAll(".difficulty-option")],
     gameModeValue: $("gameModeValue"),
-    soundButtons: [...document.querySelectorAll('[data-audio="sfx"]')],
     exitButton: $("exitButton"),
     pauseButton: $("pauseButton"),
     resumeButton: $("resumeButton"),
@@ -154,7 +152,12 @@
     resultLabel: $("resultLabel"),
     goalValue: $("goalValue"),
     bestMessage: $("bestMessage"),
-    toast: $("toast")
+    toast: $("toast"),
+    mBalance: $("mBalance"),
+    buyOverlay: $("buyOverlay"),
+    buyDesc: $("buyDesc"),
+    buyOk: $("buyOk"),
+    buyCancel: $("buyCancel")
   };
   const gameCtx = dom.canvas.getContext("2d", { alpha: false });
   const lobbyCtx = dom.lobbyCanvas.getContext("2d", { alpha: false });
@@ -180,7 +183,6 @@
     skinCategoryFilter: "all",
     gameMode: "practice",
     difficulty: "normal",
-    audioEnabled: true,
     bestScore: 0,
     playerPieces: [],
     bots: [],
@@ -240,9 +242,6 @@
       const profileText = readStorage(storageKeys.profile, "");
       if (profileText) {
         const profile = JSON.parse(profileText);
-        if (profile && typeof profile.name === "string") {
-          dom.nickname.value = profile.name.slice(0, 16);
-        }
         if (profile && SKIN_BY_ID.has(profile.skin)) {
           wantedSkin = profile.skin;
         }
@@ -251,7 +250,7 @@
         }
       }
     } catch (error) {
-      dom.nickname.value = "Player";
+      // 存檔損毀時沿用預設值
     }
 
     if (!SKIN_BY_ID.has(state.playerSkin)) state.playerSkin = DEFAULT_SKIN_ID;
@@ -265,7 +264,6 @@
 
   function saveProfile() {
     const profile = {
-      name: state.playerName,
       color: getSkinById(state.playerSkin).palette[0],
       skin: wantedSkin,
       difficulty: state.difficulty
@@ -287,13 +285,13 @@
   let wantedSkin = DEFAULT_SKIN_ID; // 玩家上次選的樣式（解鎖資料載入後套用）
   let board = null;
   let accountUid = null;
-  let pendingSkin = "";
-  let pendingTimer = 0;
   let redeeming = false;
   let starting = false;
 
   const hubSfxAllowed = () => !MH || MH.sfxOn();
   const currentUid = () => (MH ? MH.player().uid : "");
+  const mBalance = () => (MH ? Number(MH.mPoints.balance()) || 0 : 0);
+  const formatM = value => String(Math.round(value * 100) / 100);
   const isSkinUnlocked = id => id === DEFAULT_SKIN_ID || unlocked.has(id);
 
   function applySkin(skinId) {
@@ -318,13 +316,30 @@
     return true;
   }
 
+  // 名稱：已登入用 MiniHub 名稱；未登入隨機產生（同一次開啟內固定）
+  const GUEST_WORDS = ["泡泡", "果凍", "星塵", "麻糬", "湯圓", "彗星", "水母", "布丁", "閃電", "棉花糖"];
+  const guestName = `${GUEST_WORDS[Math.floor(Math.random() * GUEST_WORDS.length)]}${Math.floor(1000 + Math.random() * 9000)}`;
+
+  function getPlayerName() {
+    const player = MH ? MH.player() : null;
+    const name = player && player.loggedIn ? String(player.name || player.displayName || "") : "";
+    return Array.from(name.trim().replace(/[<>]/g, "")).slice(0, 16).join("") || guestName;
+  }
+
+  function updateBalance() {
+    dom.mBalance.textContent = currentUid() ? `M 點 ${formatM(mBalance())}` : "登入後可兌換";
+  }
+
   function syncAccount() {
     updateSoundControls();
+    updateBalance();
+    state.playerName = getPlayerName();
     const uid = currentUid();
     if (uid === accountUid) return;
     accountUid = uid;
     unlocked.clear();
-    resetPending();
+    closeBuyDialog(false);
+    updateSkinSelection();
     applySkin(DEFAULT_SKIN_ID);
     state.bestScore = Math.max(0, Number(readStorage(storageKeys.best, "0")) || 0);
     if (uid) loadUnlocks(uid);
@@ -351,56 +366,78 @@
     MH.requestNext().then(ok => { if (ok) startGame(); }).finally(() => { starting = false; });
   }
 
-  // ── 樣式兌換 ──────────────────────────────
-  function resetPending() {
-    window.clearTimeout(pendingTimer);
-    pendingSkin = "";
-    updateSkinSelection();
+  // ── 樣式兌換（使用 MiniHub 帳號的 M 點）──────────
+  function hubNotice(message, type = "info") {
+    if (typeof window.MiniHubNotice === "function") window.MiniHubNotice(message, { type });
+    else showToast(message);
+  }
+
+  let buyResolve = null;
+
+  function closeBuyDialog(confirmed) {
+    if (!buyResolve) return;
+    const resolve = buyResolve;
+    buyResolve = null;
+    dom.buyOverlay.hidden = true;
+    resolve(confirmed);
+  }
+
+  function confirmPurchase(name) {
+    const balance = mBalance();
+    dom.buyDesc.textContent = `要用 ${SKIN_PRICE} M 點兌換「${name}」嗎？目前餘額 ${formatM(balance)} M 點，兌換後剩 ${formatM(balance - SKIN_PRICE)} M 點。`;
+    dom.buyOverlay.hidden = false;
+    dom.buyCancel.focus();
+    return new Promise(resolve => { buyResolve = resolve; });
+  }
+
+  // M 點扣除後確認雲端真的存到，失敗就重試
+  async function persistUnlocks(uid) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (uid !== currentUid()) return false;
+      cloud.save({ skins: [...unlocked] });
+      await cloud.flush();
+      const result = await cloud.load();
+      const saved = result.ok && result.data && result.data.skins;
+      if (Array.isArray(saved) && [...unlocked].every(id => saved.includes(id))) return true;
+      await new Promise(resolve => window.setTimeout(resolve, 800 * (attempt + 1)));
+    }
+    return false;
   }
 
   async function redeemSkin(skin) {
     if (redeeming) return;
     const uid = currentUid();
-    if (!uid) return showToast("請在 MiniHub 登入後兌換");
-    if (pendingSkin !== skin.id) {
-      resetPending();
-      pendingSkin = skin.id;
-      pendingTimer = window.setTimeout(resetPending, 3000);
-      updateSkinSelection();
-      return showToast(`再點一次，用 ${SKIN_PRICE} M 點兌換「${skin.name}」`);
-    }
-    resetPending();
+    if (!uid) return hubNotice("登入 MiniHub 後，才能用 M 點兌換。");
     redeeming = true;
     try {
       // 扣點前先讀最新清單：避免覆蓋存檔或在其他裝置兌換過又扣一次
-      if (!(await loadUnlocks(uid))) return showToast("讀取失敗，請稍後再試");
-      if (!unlocked.has(skin.id)) {
-        const result = await MH.mPoints.spend(SKIN_PRICE);
-        if (!result.ok) return showToast(result.code === "not-enough-m" ? "M 點不足" : "兌換失敗，請稍後再試");
-        if (uid !== currentUid()) return;
-        unlocked.add(skin.id);
-        cloud.save({ skins: [...unlocked] });
-        await cloud.flush();
+      if (!(await loadUnlocks(uid))) return hubNotice("雲端存檔讀取失敗，請稍後再試。", "error");
+      if (unlocked.has(skin.id)) return selectSkin(skin.id);
+      if (mBalance() + 1e-9 < SKIN_PRICE) {
+        return hubNotice(`M 點不足：兌換「${skin.name}」需要 ${SKIN_PRICE} M 點，目前只有 ${formatM(mBalance())} M 點。`, "warn");
       }
+      if (!(await confirmPurchase(skin.name)) || uid !== currentUid()) return;
+      const result = await MH.mPoints.spend(SKIN_PRICE);
+      if (!result.ok) return hubNotice(result.code === "not-enough-m" ? "M 點不足，無法兌換。" : "兌換失敗，請稍後再試。", "error");
+      if (uid !== currentUid()) return;
+      unlocked.add(skin.id);
+      updateBalance();
       selectSkin(skin.id);
+      hubNotice(`已兌換「${skin.name}」！剩餘 ${formatM(mBalance())} M 點。`, "success");
+      if (!(await persistUnlocks(uid)) && uid === currentUid()) {
+        hubNotice("已扣除 M 點，但雲端存檔暫時失敗，請保持連線並先不要離開。", "warn");
+      }
     } catch (error) {
-      showToast("兌換失敗，請稍後再試");
+      hubNotice("兌換失敗，請稍後再試。", "error");
     } finally {
       redeeming = false;
     }
   }
 
   // HUD
+  // 音效開關與音量由 MiniHub 頂端列 / 設定控制
   function updateSoundControls() {
-    const enabled = state.audioEnabled && hubSfxAllowed();
-    sound.setEnabled(enabled);
-
-    dom.soundButtons.forEach(button => {
-      button.setAttribute("aria-pressed", String(enabled));
-      const label = button.querySelector(".sound-label");
-      if (label) label.textContent = enabled ? "音效開" : "音效關";
-      button.title = enabled ? "關閉音效" : "開啟音效";
-    });
+    sound.setEnabled(hubSfxAllowed());
   }
 
   function showToast(message) {
@@ -856,7 +893,7 @@
       const locked = !isSkinUnlocked(button.dataset.skin);
       const name = getSkinById(button.dataset.skin).name;
       button.classList.toggle("is-locked", locked);
-      button.dataset.price = button.dataset.skin === pendingSkin ? "確定？" : `🔒 ${SKIN_PRICE}M`;
+      button.dataset.price = `🔒 ${SKIN_PRICE}M`;
       button.setAttribute("aria-label", locked ? `用 ${SKIN_PRICE} M 點兌換${name}` : `套用${name}細胞樣式`);
       button.classList.toggle("is-selected", selected);
       button.setAttribute("aria-pressed", String(selected));
@@ -949,9 +986,10 @@
       redeemSkin(skin);
       return;
     }
-    resetPending();
+    updateSkinSelection();
     wantedSkin = skin.id;
     applySkin(skin.id);
+    updateSkinSelection();
     saveProfile();
     closeSkinModal();
     showToast(`已套用「${skin.name}」`);
@@ -1002,18 +1040,12 @@
     updateSkinCategoryTabs();
   }
 
-  function getPlayerName() {
-    const enteredName = dom.nickname.value.trim().replace(/[<>]/g, "").slice(0, 16);
-    return enteredName || "Player";
-  }
-
   function startGame() {
     if (state.gameMode !== "practice") {
       showToast("多人場未開放");
       return;
     }
     state.playerName = getPlayerName();
-    dom.nickname.value = state.playerName;
     saveProfile();
     createGameWorld();
 
@@ -2776,6 +2808,10 @@
   }
 
   function handleKeyDown(event) {
+    if (buyResolve) {
+      if (event.key === "Escape") closeBuyDialog(false);
+      return;
+    }
     if (event.key === "Escape") {
       if (dom.skinModal && !dom.skinModal.hidden) {
         closeSkinModal();
@@ -2841,16 +2877,8 @@
     }
   }
 
-  function toggleAudio() {
-    state.audioEnabled = !state.audioEnabled;
-    updateSoundControls();
-    if (state.audioEnabled && hubSfxAllowed()) sound.click();
-  }
-
   // 啟動
   function bindEvents() {
-    dom.nickname.addEventListener("input", saveProfileFromInput);
-
     dom.skinPickerButton.addEventListener("click", openSkinModal);
     dom.closeSkinModal.addEventListener("click", closeSkinModal);
     dom.skinModal.addEventListener("click", event => {
@@ -2882,10 +2910,11 @@
       });
     });
 
-    dom.soundButtons.forEach(button => {
-      button.addEventListener("click", toggleAudio);
+    dom.buyOk.addEventListener("click", () => closeBuyDialog(true));
+    dom.buyCancel.addEventListener("click", () => closeBuyDialog(false));
+    dom.buyOverlay.addEventListener("click", event => {
+      if (event.target === dom.buyOverlay) closeBuyDialog(false);
     });
-
     dom.playButton.addEventListener("click", requestStart);
     dom.exitButton.addEventListener("click", exitToLobby);
     dom.pauseButton.addEventListener("click", () => pause());
@@ -2909,11 +2938,6 @@
     window.addEventListener("resize", resizeLobbyCanvas);
     window.addEventListener("pagehide", handlePageHide);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-  }
-
-  function saveProfileFromInput() {
-    state.playerName = getPlayerName();
-    saveProfile();
   }
 
   function frame(timestamp) {
@@ -2940,6 +2964,8 @@
 
   function initialize() {
     loadLocalData();
+    state.playerName = getPlayerName();
+    updateBalance();
     initializeHub();
     updateSoundControls();
     bindEvents();
