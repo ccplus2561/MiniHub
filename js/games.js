@@ -36,8 +36,8 @@ window.GAMES = [
     id: "agar-arena", title: "細胞吞食", category: "街機", emoji: "🟢", icon: "icons/agar-arena.svg",
     colors: ["#29bce1", "#071421"], path: "games/agar-arena/index.html",
     desc: "操控小細胞吞噬更小的對手、越長越大，在競技場中生存下去！\n規則：吃小的、躲大的；質量達標即獲勝，被更大的細胞吞掉即結束。練習場可選簡單／普通／進階電腦對手，並可更換細胞樣式。\n操作：滑鼠移動、SPACE／Q 分裂、W／E 吐出質量；手機使用畫面按鍵。",
-    how: "", featured: false, music: false,
-    tags: { single: true, multi: false, desktop: true, kbd: true, mobileP: true, touch: true, score: false, cloud: false }
+    how: "", featured: false, music: false, board: { order: "desc", unit: "質量", max: 100000 },
+    tags: { single: true, multi: false, desktop: true, kbd: true, mobileP: true, touch: true, score: true, cloud: true }
   },
   {
     id: "puzzle", title: "2048", category: "益智", emoji: "🧩", icon: "icons/puzzle.svg",
