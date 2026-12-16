@@ -119,6 +119,8 @@
     canvas: $("gameCanvas"),
     lobbyCanvas: $("lobbyCanvas"),
     playButton: $("playButton"),
+    playButtonLabel: $("playButtonLabel"),
+    mpLoginNote: $("mpLoginNote"),
     skinPickerButton: $("skinPickerButton"),
     selectedSkinIcon: $("selectedSkinIcon"),
     selectedSkinName: $("selectedSkinName"),
@@ -333,6 +335,7 @@
   function syncAccount() {
     updateSoundControls();
     updateBalance();
+    updateModeSelection();
     state.playerName = getPlayerName();
     const uid = currentUid();
     if (uid === accountUid) return;
@@ -360,6 +363,11 @@
   }
 
   function requestStart() {
+    // 多人場：登入後進入多人大廳（介面在 mp-ui.js）；不走單機的開始流程
+    if (state.gameMode === "multiplayer") {
+      if (window.AgarMP) window.AgarMP.open();
+      return;
+    }
     if (!MH) return startGame();
     if (starting) return;
     starting = true;
@@ -801,6 +809,10 @@
       button.setAttribute("aria-pressed", String(selected));
     });
     if (dom.difficultyGroup) dom.difficultyGroup.hidden = state.gameMode !== "practice";
+    // 多人場：按鈕改成進入多人大廳，未登入時提示需要登入
+    const multi = state.gameMode === "multiplayer";
+    if (dom.playButtonLabel) dom.playButtonLabel.textContent = multi ? "進入多人大廳" : "開始遊戲";
+    if (dom.mpLoginNote) dom.mpLoginNote.hidden = !(multi && !(window.AgarGate && window.AgarGate.isLoggedIn()));
     updateDifficultySelection();
   }
 
@@ -2898,6 +2910,13 @@
         if (button.disabled) return;
         state.gameMode = button.dataset.mode;
         updateModeSelection();
+        // 多人場需要登入：未登入先跳出登入提示，取消就回到練習場
+        if (state.gameMode === "multiplayer" && window.AgarGate) {
+          window.AgarGate.require({
+            onLogin: updateModeSelection,
+            onCancel: () => { state.gameMode = "practice"; updateModeSelection(); }
+          });
+        }
       });
     });
 
@@ -2931,6 +2950,12 @@
       if (event.pointerType === "touch") event.preventDefault();
     });
     dom.canvas.addEventListener("contextmenu", event => event.preventDefault());
+
+    // 多人場畫面通知：登入提示按了取消 / 中途登出 → 回到練習場
+    document.addEventListener("agar:mp-exit", () => {
+      state.gameMode = "practice";
+      updateModeSelection();
+    });
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);

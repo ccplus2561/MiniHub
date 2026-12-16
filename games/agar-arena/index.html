@@ -8,6 +8,7 @@
   <title>Agar Arena</title>
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mp.css">
   <script src="noselect.js"></script>
 </head>
 <body>
@@ -35,10 +36,10 @@
               <span class="mode-copy"><b>練習場</b></span>
               <span class="mode-check" aria-hidden="true">✓</span>
             </button>
-            <button class="mode-option" type="button" data-mode="multiplayer" disabled aria-disabled="true">
+            <button class="mode-option" type="button" data-mode="multiplayer" aria-pressed="false">
               <span class="mode-icon" aria-hidden="true">⌁</span>
               <span class="mode-copy"><b>多人場</b></span>
-              <span class="mode-lock" aria-hidden="true">🔒</span>
+              <span class="mode-check" aria-hidden="true">✓</span>
             </button>
           </div>
 
@@ -53,8 +54,9 @@
         </div>
 
         <button id="playButton" class="play-button" type="button">
-          <span>開始遊戲</span><span class="play-arrow" aria-hidden="true">→</span>
+          <span id="playButtonLabel">開始遊戲</span><span class="play-arrow" aria-hidden="true">→</span>
         </button>
+        <p id="mpLoginNote" class="mp-login-note" hidden>🔒 多人場需要登入</p>
 
         <div class="controls-row" aria-label="操作方式">
           <div><span class="key-icon" aria-hidden="true">⌖</span><b>移動</b></div>
@@ -140,12 +142,107 @@
     </div>
   </section>
 
+  <!-- 多人場（階段 1：僅介面預覽，尚未連線） -->
+  <main id="mpLobby" class="mp-screen" hidden aria-labelledby="mpTitle">
+    <div class="mp-shell">
+      <header class="mp-head">
+        <button id="mpBack" class="hud-button mp-back" type="button" aria-label="返回大廳">← <span>返回</span></button>
+        <h2 id="mpTitle" class="mp-title">多人場</h2>
+        <div class="mp-me"><canvas id="mpMeSkin" class="mp-me-skin" width="72" height="72" aria-hidden="true"></canvas><span id="mpMeName"></span></div>
+      </header>
+
+      <section class="panel mp-actions" aria-label="加入或建立房間">
+        <button id="mpQuick" class="play-button" type="button"><span>快速加入</span><span class="play-arrow" aria-hidden="true">→</span></button>
+        <div class="mp-action-row">
+          <button id="mpCreate" class="mp-btn" type="button">＋ 建立房間</button>
+          <div class="mp-code-box">
+            <input id="mpCode" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="輸入 6 碼房號" aria-label="房號">
+            <button id="mpJoinCode" class="mp-btn" type="button">加入</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel mp-rooms" aria-label="房間列表">
+        <div class="mp-rooms-head">
+          <h3>房間列表</h3>
+          <button id="mpRefresh" class="mp-link" type="button">↻ 重新整理</button>
+        </div>
+        <ul id="mpRoomList" class="mp-room-list"></ul>
+        <p id="mpEmpty" class="mp-empty" hidden>目前沒有房間，建立一個吧！</p>
+      </section>
+
+      <p class="mp-preview-note">介面預覽：目前顯示的是範例資料，尚未連線。</p>
+    </div>
+  </main>
+
+  <main id="mpRoom" class="mp-screen" hidden aria-labelledby="mpRoomTitle">
+    <div class="mp-shell">
+      <header class="mp-head">
+        <button id="mpLeave" class="hud-button mp-back" type="button" aria-label="離開房間">← <span>離開</span></button>
+        <h2 id="mpRoomTitle" class="mp-title"></h2>
+        <div class="mp-codebadge">
+          <span>房號</span><b id="mpRoomCode"></b>
+          <button id="mpCopyCode" class="mp-link" type="button" aria-label="複製房號">複製</button>
+        </div>
+      </header>
+
+      <section class="panel mp-room-panel" aria-label="房間玩家">
+        <div id="mpRoomMeta" class="mp-room-info"></div>
+        <ul id="mpSlots" class="mp-slots"></ul>
+      </section>
+
+      <div class="mp-room-footer">
+        <p id="mpHint" class="mp-hint" aria-live="polite"></p>
+        <button id="mpReady" class="play-button mp-ready" type="button" hidden><span>準備</span><span class="play-arrow" aria-hidden="true">→</span></button>
+        <button id="mpStart" class="play-button" type="button" hidden disabled><span>開始遊戲</span><span class="play-arrow" aria-hidden="true">→</span></button>
+      </div>
+      <p class="mp-preview-note">介面預覽：玩家與準備狀態為模擬資料。</p>
+    </div>
+  </main>
+
+  <section id="mpCreateModal" class="mp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mpCreateTitle">
+    <div class="dialog-card mp-dialog">
+      <h2 id="mpCreateTitle">建立房間</h2>
+      <div class="mp-form">
+        <label for="mpCreateName">房間名稱（最多 20 字）</label>
+        <input id="mpCreateName" type="text" maxlength="20" autocomplete="off">
+        <span class="mp-form-title">人數上限</span>
+        <div class="mp-max-options" role="group" aria-label="人數上限">
+          <button type="button" class="difficulty-option" data-mp-max="2" aria-pressed="false">2</button>
+          <button type="button" class="difficulty-option" data-mp-max="4" aria-pressed="false">4</button>
+          <button type="button" class="difficulty-option" data-mp-max="6" aria-pressed="false">6</button>
+          <button type="button" class="difficulty-option is-selected" data-mp-max="8" aria-pressed="true">8</button>
+        </div>
+        <label for="mpCreatePw">房間密碼（選填，4～8 字元）</label>
+        <input id="mpCreatePw" type="password" maxlength="8" autocomplete="new-password" placeholder="留空 = 公開房間">
+        <p id="mpCreateError" class="mp-error" role="alert"></p>
+      </div>
+      <button id="mpCreateOk" class="play-button" type="button"><span>建立</span><span class="play-arrow" aria-hidden="true">→</span></button>
+      <button id="mpCreateCancel" class="secondary-button" type="button">取消</button>
+    </div>
+  </section>
+
+  <section id="mpPwModal" class="mp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mpPwTitle">
+    <div class="dialog-card mp-dialog">
+      <h2 id="mpPwTitle">輸入密碼</h2>
+      <p id="mpPwRoom" class="mp-pw-room"></p>
+      <div class="mp-form">
+        <input id="mpPwInput" type="password" maxlength="8" autocomplete="off" placeholder="房間密碼" aria-label="房間密碼">
+        <p id="mpPwError" class="mp-error" role="alert"></p>
+      </div>
+      <button id="mpPwOk" class="play-button" type="button"><span>加入</span><span class="play-arrow" aria-hidden="true">→</span></button>
+      <button id="mpPwCancel" class="secondary-button" type="button">取消</button>
+    </div>
+  </section>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- MiniHub 共用 SDK：併入 MiniHub 後生效；單獨開啟時找不到檔案不影響遊戲 -->
   <script src="../../js/minihub-sdk.js"></script>
   <script src="../../js/notice.js"></script>
   <script src="audio.js"></script>
+  <script src="gate.js"></script>
   <script src="game.js"></script>
+  <script src="mp-ui.js"></script>
 </body>
 </html>
